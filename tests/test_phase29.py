@@ -10,7 +10,7 @@ from momokuri._hunt import failed_targets, joint_attack
 from momokuri._rally import accepted_request, rally
 from momokuri.ballot import remember
 from momokuri.dialogue import _audience
-from momokuri.record import FORMAT, PHASE21, Record
+from momokuri.record import FORMAT, PHASE21, PHASE29, Record
 from momokuri.strategy import Decision, Move, Option
 from momokuri.version import advanced
 from tests.test_game import A, B, C, F, execute, swap
@@ -250,7 +250,7 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(journal["checksum"],
                          "a43f4eb78f3e6507de0c8ceddeec800e16c36b05a37a5d4bf323b774f0077fac")
         baseline = json.loads(json.dumps(dict(old.session.state(), record=journal)))
-        current = Record(variant="B", seed=7201, human=None)
+        current = Record(variant="B", seed=7201, human=None, version=PHASE29)
         while not current.session.game.outcome:
             current.act({"type": "step"})
         updated = json.loads(json.dumps(dict(current.session.state(), record=current.export())))

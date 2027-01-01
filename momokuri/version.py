@@ -8,3 +8,5 @@ modern = ContextVar("phase21", default=True)
 
 # Keep earlier journals reproducible even when sessions are interleaved.
 advanced = ContextVar("phase29", default=True)
+
+discovery = ContextVar("phase30", default=True)

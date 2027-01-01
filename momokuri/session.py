@@ -4,6 +4,8 @@ from dataclasses import asdict, replace
 from random import Random
 
 from .autoplay import _attack
+from ._council import address
+from .discovery import opening_search
 from .claims import active_claims
 from .dialogue import converse, pending, propose_dialogue, requested_target
 from .events import Ability, Claim, Phase, Speech, Tactic
@@ -54,6 +56,7 @@ class Session:
         self._done = self._reacted = False
         self._decisions = []
         self._plans = []
+        self._opening = False
         self._prepare_night()
 
     def _need(self):
@@ -80,6 +83,11 @@ class Session:
             outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
+            if self._opening:
+                review["search"] = [
+                    dict(label=p.label, pairs=p.worst_pairs, cleared=p.guaranteed_clear,
+                         responses=len(p.responses)) for p in opening_search()
+                ]
         return {
             "variant": view.variant, "day": view.day, "phase": view.phase,
             "round": view.round, "minutes": view.minutes, "human": self.human, "pov": self.pov,
@@ -183,6 +191,9 @@ class Session:
             message = propose_dialogue(v, initiate=False)
             if message is not None:
                 return converse(g, v.seat, message)
+        if address(g, order, opening=True, participant=self.human):
+            self._opening = True
+            return
         if not self._reacted and g.minutes >= 120:
             for v in views:
                 comment = reaction(v)
@@ -193,6 +204,8 @@ class Session:
             claim = propose_claim(v, seed=self._talk_seed)
             if claim is not None:
                 return g.claim(v.seat, claim)
+        if address(g, order, opening=False, participant=self.human):
+            return
         for v in views:
             reply = propose_rebuttal(v)
             if reply is not None:
@@ -252,7 +265,8 @@ class Session:
                 attacks[actor] = choice
             elif choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
                 agreed = requested_target(v, Ability(choice.kind.value))
-                if agreed is not None and any(o.target == agreed for o in choice.ranking):
+                if (choice.criterion != "council" and agreed is not None
+                        and any(o.target == agreed for o in choice.ranking)):
                     target = agreed
             orders[choice.kind][actor] = target
             if choice.memory:

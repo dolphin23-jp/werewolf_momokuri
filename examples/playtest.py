@@ -5,7 +5,7 @@ from concurrent.futures import ProcessPoolExecutor
 import json
 from pathlib import Path
 
-from momokuri.record import FORMAT, PHASE21, PREVIOUS, Record
+from momokuri.record import FORMAT, PHASE29, PHASE21, PREVIOUS, Record
 
 
 def run(task):
@@ -34,13 +34,14 @@ def main():
     parser.add_argument("--games", type=int, default=16, help="matches per variant")
     parser.add_argument("--jobs", type=int, default=2)
     rules = parser.add_mutually_exclusive_group()
+    rules.add_argument("--phase29", action="store_true", help="replay with the Phase 29 rules")
     rules.add_argument("--phase21", action="store_true", help="replay with the Phase 21 rules")
     rules.add_argument("--phase15", action="store_true", help="replay with the Phase 15 rules")
     args = parser.parse_args()
     args.folder.mkdir(parents=True, exist_ok=True)
     if args.games < 1 or args.jobs < 1 or not 0 <= args.seed <= 2**32 - args.games:
         parser.error("use positive game and worker counts and a valid seed range")
-    version = PREVIOUS if args.phase15 else PHASE21 if args.phase21 else FORMAT
+    version = PREVIOUS if args.phase15 else PHASE21 if args.phase21 else PHASE29 if args.phase29 else FORMAT
     tasks = [(args.folder, v, seed, version) for seed in range(args.seed, args.seed + args.games)
              for v in "ABCF"]
     if any((args.folder / f"{v}{seed}.json").exists() for _, v, seed, _ in tasks):

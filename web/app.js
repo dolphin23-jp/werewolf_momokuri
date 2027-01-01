@@ -261,11 +261,19 @@ function logContent(){
  }).join('');
  return intro+welcome(s)+timeline+(s.phase==='night'?secrets(s.day):'');
 }
+function openingReview(plans){
+ if(!plans?.length)return '';
+ return `<details class="history"><summary>初日狐の戦術探索　${plans.length}案</summary>
+ <p>村側が正直に申告した場合に、騙り方を変えても残る狼の候補ペアが最も少ない案を選びました。先頭が採用案です。</p>
+ <p>「・」でつないだ役職はまとめて申告します。全役職をまとめると全潜伏と同じです。</p>
+ ${plans.map(p=>`<div class="history"><b>${esc(p.label)}</b><br>騙りの配分 ${p.responses}通り ／ 狼の候補 最大${p.pairs}組<br>村側と分かる人数 最低${p.cleared}人</div>`).join('')}
+ </details>`;
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
- <select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${openingReview(s.review.search)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
@@ -355,7 +363,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);

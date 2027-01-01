@@ -7,7 +7,7 @@ from pathlib import Path
 from statistics import mean
 
 from examples.quality import measure
-from momokuri.record import FORMAT, PHASE21
+from momokuri.record import PHASE29, PHASE21
 
 
 def observe(state):
@@ -122,7 +122,7 @@ def observe(state):
 
 
 def pair(baseline, current, variant, seed):
-    for state, version in ((baseline, PHASE21), (current, FORMAT)):
+    for state, version in ((baseline, PHASE21), (current, PHASE29)):
         record = state["record"]
         expected = dict(variant=variant, seed=seed, human=None, requested=None, samples=4)
         if (state["variant"] != variant or record["format"] != version

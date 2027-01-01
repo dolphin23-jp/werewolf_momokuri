@@ -124,6 +124,7 @@ def remember(view, target, criterion, ranking, avoid, plan):
     else:
         evidence = ''
     why = {
+        'council': '全員の申告と公開結果から内訳を絞り、村の提案に合わせた。',
         'partner': '仲間からの投票依頼に賛成したため、約束した初票を合わせた。',
         'rally': '仲間の処刑を避けるため、第三者の支持がある対抗候補に票を集めた。',
         'certain': '内訳を絞った結果、確定した人外を優先。',
@@ -153,6 +154,8 @@ def remember(view, target, criterion, ranking, avoid, plan):
                   '発言だけでは白と置けず、潜伏狼を疑ったよ。')
     elif plan and target == plan.target:
         reason = '最後の狼を先に吊って狐が勝つのを避けたかった。'
+    elif criterion == 'council':
+        reason = 'みんなのCOと残りの配役を照らし合わせて票を集めたよ。'
     elif criterion == 'certain':
         reason = '他の候補より人外と判断できる材料が強かった。'
     elif criterion == 'draw':

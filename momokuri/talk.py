@@ -8,7 +8,7 @@ from ._diversion import diversion
 from ._plan import Plan, Tactic
 from ._tactics import MIN_CREDIBILITY, fox_plan
 from ._wolf import partner_plan, partner_reading
-from .claims import Claim, records
+from .claims import Claim, NAMES, records
 from .events import (
     Ability, Action, Ballot, Dawn, DialogueKind, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
 )
@@ -19,6 +19,8 @@ from .rebuttal import can_endorse, speeches
 from .roles import Role
 from .version import advanced, modern
 from ._rally import accepted_request, rally
+from ._council import active, council
+from .discovery import TOWN
 from .ballot import comparison, declarations, shortlist
 from .votes import describe, pivotal, vote_reasons
 
@@ -185,11 +187,21 @@ def propose_claim(view: View, *, seed: int = 0) -> Claim | None:
                    if isinstance(e, Speech) and e.day == view.day and e.nomination is not None}
     pressure.update(i for i, n in Counter(i for _, i in nominations).items() if n >= 2)
 
+    if seat == 0 and active(view):
+        return None
+    disclose = active(view) and view.day == 2 and not history
+    if disclose and role in (Role.VILLAGER, Role.HUNTER, Role.MEDIUM):
+        return Claim(role)
     if role is Role.WOLF or role in _BLUFF_RATE:
         cover = history[-1].role if history else _cover(
             view, role, seed, seat in pressure, others[Role.SEER],
         )
-        return _bluff(view, cover, history, seed) if cover else None
+        if disclose and not cover:
+            # Keep an agreed seer bluff, otherwise choose a cover independently.
+            cover = Random(f"cover-pool:{seed}:{seat}").choice(
+                [r for r in TOWN if r is not Role.SEER])
+        claim = _bluff(view, cover, history, seed) if cover else None
+        return Claim(cover) if disclose and not claim else claim
 
     if role is Role.VILLAGER or (history and history[-1].role is not role):
         return None
@@ -425,6 +437,23 @@ def propose_plan(view: View) -> Plan | None:
         return None
     previous = next((e.nomination for e in reversed(view.events) if isinstance(e, Speech)
                      and e.actor == view.seat and e.nomination is not None), None)
+    if joint := council(view):
+        role = dict(view.known_roles)[view.seat]
+        pack = {i for i, card in view.known_roles if card is Role.WOLF}
+        # A cover can support a popular motion too. Never turn one particular
+        # phrase into a reliable test for the speaker's allegiance.
+        if joint.target != view.seat and (role in TOWN or (
+                role is not Role.FOX and joint.target not in pack and view.seat % 2 == view.day % 2)):
+            if joint.target == 0:
+                return Plan(0, ("狐を先に落とそう。席0に投票するよ。",
+                                "この人数なら、席0を残すのは危ないよ。",
+                                "狼を吊り切る前に席0に入れたい。")[view.seat % 3])
+            group = records(view.events)[joint.target][-1].role
+            target = joint.target
+            return Plan(target, (f"{NAMES[group]}COの内訳から、席{target}に入れたい。",
+                                 f"席{target}の{NAMES[group]}CO、ほかの申告と比べると怪しいよ。",
+                                 f"私も席{target}を候補にする。本人の説明を聞きたい。",
+                                 f"票をまとめるなら席{target}がいいと思う。")[view.seat % 4])
     plan = _choose(view, nominations, previous)
     if modern.get() and plan is None and len(view.alive) == 3:
         target = shortlist(view, infer(view))

@@ -8,6 +8,7 @@ from ._exchange import (
     OPINIONS, POWERS, QUESTIONS, REPLIES, latest_proposal, latest_reply, pending, reply, stances,
 )
 from ._japanese import parse_dialogue
+from ._council import council, active
 from .claims import active_claims, black_reports, records
 from .version import advanced, legacy, modern
 from .ballot import shortlist, rationale
@@ -268,7 +269,12 @@ def _respond(view, number, speech, choices):
             return reply(number, speech, K.REFUSE)
         history = records(view.events).get(actor, ())
         prior = _commitments(view, msg.kind)
-        if actor in prior:
+        joint = council(view)
+        if joint and msg.kind is K.GUARD:
+            agree = dict(joint.guards).get(actor) == target
+        elif joint and msg.kind is K.DIVINE and joint.testers:
+            agree = actor in joint.testers and target == 0
+        elif actor in prior:
             agree = prior[actor] == target
         elif msg.kind is K.DIVINE:
             agree = target not in prior.values() and all(c.target != target for c in history)
@@ -351,7 +357,7 @@ def _appeal(view):
 def _coordinate(view, choices):
     """Seek information in A, distribute protection in F, or suggest a revival in C."""
     kind = {"A": K.DIVINE, "F": K.GUARD, "C": K.REVIVE}.get(view.variant)
-    if kind is None or (kind is K.REVIVE and view.day < 3):
+    if kind is None or (kind is K.REVIVE and view.day < 3) or active(view):
         return None
     claimed = active_claims(view.events)
     prior = _commitments(view, kind)

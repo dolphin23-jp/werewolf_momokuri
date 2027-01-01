@@ -8,9 +8,10 @@ from .claims import active_claims
 from .events import Phase
 from .session import Session, _event, public_log
 
-from .version import advanced, legacy, modern
+from .version import advanced, discovery, legacy, modern
 
-FORMAT = "momokuri-29.1"
+FORMAT = "momokuri-30.1"
+PHASE29 = "momokuri-29.1"
 PHASE21 = "momokuri-21.1"
 PREVIOUS = "momokuri-15.1"
 OLD = "momokuri-11.1"
@@ -80,12 +81,14 @@ class Record:
         self._mark()
 
     def _run(self, function, *args, **kwargs):
-        current = modern.set(self.version in (FORMAT, PHASE21))
-        rules = advanced.set(self.version == FORMAT)
+        current = modern.set(self.version in (FORMAT, PHASE29, PHASE21))
+        rules = advanced.set(self.version in (FORMAT, PHASE29))
+        explore = discovery.set(self.version == FORMAT)
         token = legacy.set(self.version == OLD)
         try:
             return function(*args, **kwargs)
         finally:
+            discovery.reset(explore)
             advanced.reset(rules)
             legacy.reset(token)
             modern.reset(current)
@@ -130,7 +133,7 @@ class Record:
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE21, PREVIOUS, OLD):
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE29, PHASE21, PREVIOUS, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)

@@ -5,6 +5,7 @@ from random import Random
 
 from .events import Ballot, Phase, Speech, Tactic, View, Whisper
 from .claims import records
+from ._council import address
 from .roles import Role
 from .game import Game
 from ._hunt import joint_attack
@@ -37,6 +38,7 @@ def _discuss(game: Game, seed: int) -> None:
 
     # Finish a round of claims before responding. A nomination may prompt
     # another disclosure. Every accepted message consumes the game's clock.
+    address(game, order, opening=True)
     while game.phase is Phase.DAY:
         before = game.minutes
         for seat in order:
@@ -46,6 +48,8 @@ def _discuss(game: Game, seed: int) -> None:
                 if game.phase is not Phase.DAY:
                     return
         if game.minutes != before:
+            continue
+        if address(game, order, opening=False):
             continue
         for seat in order:
             respond(seat)

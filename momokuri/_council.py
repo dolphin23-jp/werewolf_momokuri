@@ -1,0 +1,229 @@
+"""Play out a disclosure proposal using public observations only.
+
+These deductions are conditional on honest participation by the village.
+They never change the game rules, reveal hidden actions or overwrite infer().
+"""
+from collections import Counter
+from dataclasses import dataclass, replace
+from functools import lru_cache
+from itertools import combinations, product
+
+from ._testimony import testimony
+from .claims import records
+from .discovery import TOWN, opening_search
+from .events import Ballot, Dawn, Phase, Speech
+from .inference import infer
+from .outcome import winning_side, Side
+from .roles import Role as R
+from .version import discovery
+
+
+def active(view):
+    if not (discovery.get() and view.variant == "F" and view.day >= 2
+            and view.phase is not Phase.ENDED and any(
+                isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing for e in view.events)):
+        return False
+    # Only individual role declarations have a native CO in the game.
+    return all(len(group) == 1 for group in opening_search()[0].groups)
+
+
+def invitation():
+    plans = opening_search()
+    best = plans[0]
+    return (f"席0が生きてる。役欠けはないね。村人も含めて全員COしよう。"
+            f"村側が正直に出れば、狼の組は最大{plans[-1].worst_pairs}通りから"
+            f"{best.worst_pairs}通りに絞れるよ。")
+
+
+@dataclass(frozen=True)
+class Council:
+    pairs: int
+    cleared: tuple[int, ...]
+    target: int
+    testers: tuple[int, ...]
+    seers: tuple[int, ...]
+    guards: tuple[tuple[int, int], ...]
+    reason: str
+
+    def message(self):
+        def seats(group):
+            return "・".join(f"席{i}" for i in group)
+        text = f"村側が申告と指示を守れば、狼の組は{self.pairs}通り。"
+        if self.cleared:
+            text += seats(self.cleared) + "は村側。"
+        text += self.reason + f"席{self.target}を吊る案だよ。"
+        if self.testers:
+            text += seats(self.testers) + "だけ席0を占って。"
+            if len(self.seers) > 1:
+                text += "ほかの占い候補は別の人を。"
+        if self.guards:
+            text += "護衛案は" + "、".join(f"席{i}→席{t}" for i, t in self.guards) + "。"
+        return text
+
+
+def _worlds(public):
+    ledger = records(public.events)
+    ledger.pop(0, None)  # The exposed fox cannot invalidate the other nine declarations.
+    if set(ledger) != set(range(1, 10)) or any(cs[-1].role not in TOWN for cs in ledger.values()):
+        return ()
+    # Reuse the engine's exact constraints for deaths, escapes, parity and
+    # feasible testimony. No private reports or probabilistic social weights.
+    facts = infer(public, use_claims=False, use_votes=False, use_rebuttals=False)
+    idx, bits = facts._index, facts._possible
+    _, support = testimony(idx, public)
+    for seat in ledger:
+        bits &= (support[seat] | idx.mask(seat, R.WOLF)
+                 | idx.mask(seat, R.SPY) | idx.mask(seat, R.MADMAN))
+    if public.rules.spy_rate == 0:
+        bits &= ~idx.spy
+    elif public.rules.spy_rate == 1:
+        bits &= idx.spy
+    worlds = []
+    while bits:
+        low = bits & -bits
+        worlds.append(idx.roster(low.bit_length()-1))
+        bits ^= low
+    # Reconstruct orders at each dusk from that public prefix, never from
+    # the actual night's choices. A human is free to ignore the proposal.
+    alive = frozenset(range(10))
+    for pos, event in enumerate(public.events):
+        if isinstance(event, Ballot) and event.executed is not None:
+            alive -= {event.executed}
+        if not isinstance(event, Dawn):
+            continue
+        if event.day > 2:
+            dusk = replace(public, day=event.day-1, phase=Phase.NIGHT, alive=alive,
+                           events=public.events[:pos])
+            previous = _plan(dusk)
+            if previous:
+                missing = set(event.missing)
+                def consistent(w):
+                    seer = w.index(R.SEER)
+                    if previous.testers and seer != public.participant:
+                        if (seer in previous.testers) != (0 in missing):
+                            return False
+                    # An apparent casualty could be a departing spy.
+                    return not any(i != public.participant and w[i] is R.HUNTER
+                                   and t in missing and w[t] is not R.SPY
+                                   for i, t in previous.guards)
+                worlds = [w for w in worlds if consistent(w)]
+        alive -= set(event.missing)
+    return tuple(worlds)
+
+
+def _test(worlds, alive):
+    """Partition candidate seers by observable death of the known fox.
+    Prefer a unique witness in the death branch, then a balanced split."""
+    seers = tuple(sorted({w.index(R.SEER) for w in worlds} & alive))
+    if 0 not in alive or not seers:
+        return (), seers
+    counts = Counter(w.index(R.SEER) for w in worlds)
+    def value(group):
+        yes = sum(counts[i] for i in group)
+        return len(group) == 1, min(yes, len(worlds)-yes), -len(group)
+    return max((g for n in range(1, len(seers)+1) for g in combinations(seers, n)),
+               key=value), seers
+
+
+def _guard(worlds, alive):
+    """Try all assignments to surviving power candidates. Only real guards
+    in each possible world can protect anyone. Duplicate protection counts once."""
+    weights = {R.SEER: 3, R.HUNTER: 2, R.MEDIUM: 1}
+    hunters = tuple(sorted(i for i in alive if any(w[i] is R.HUNTER for w in worlds)))
+    targets = {i for i in alive if any(w[i] in weights for w in worlds)}
+    if not hunters or not targets:
+        return ()
+    choices = [sorted(targets - {i} or alive - {i, 0}) for i in hunters]
+    if not all(choices):
+        return ()
+    # Collapse worlds identical for this decision before enumerating orders.
+    cases = Counter((tuple(j for j, i in enumerate(hunters) if w[i] is R.HUNTER),
+                     tuple(weights.get(role, 0) for role in w)) for w in worlds)
+    def value(picks):
+        worst, total = 100, 0
+        for (real, values), count in cases.items():
+            benefit = sum(values[i] for i in {picks[j] for j in real})
+            worst = min(worst, benefit)
+            total += count * benefit
+        return worst, total
+    return tuple(zip(hunters, max(product(*choices), key=value)))
+
+
+def _vote(worlds, alive):
+    """Favor removing infiltrators while preserving power roles and the fox test."""
+    n = len(worlds)
+    counts = {i: Counter(w[i] for w in worlds) for i in alive}
+    cleared = tuple(sorted(i for i, c in counts.items() if set(c) <= set(TOWN)))
+    def value(i):
+        c = counts[i]
+        danger = 0
+        if 0 in alive and i != 0:
+            for w in worlds:
+                remaining = sum(w[j] is R.WOLF for j in alive - {i})
+                danger += winning_side(len(alive)-1, remaining, 1) is Side.FOX
+        # If no seer survives, a confirmed fox needs a ballot.
+        if i == 0:
+            can_test = sum(w.index(R.SEER) in alive for w in worlds)
+            return n - can_test
+        return (3*c[R.WOLF] + c[R.MADMAN] + c[R.SPY] - c[R.HUNTER]
+                - 2*c[R.SEER] - 6*danger)
+    target = max(sorted(alive - set(cleared)), key=value)
+    if target == 0:
+        reason = "狐を残す危険を避けたい。"
+    else:
+        reason = f"席{target}は{n}通りの内訳のうち{counts[target][R.WOLF]}通りで狼。"
+    return target, cleared, reason
+
+
+def council(view):
+    if not active(view):
+        return None
+    # Votes are already public when a night starts. A sealed vote and
+    # non-claim dialogue cannot enter this cache key.
+    events = tuple(e for e in view.events if isinstance(e, (Dawn, Ballot))
+                   or isinstance(e, Speech) and e.claim)
+    public = replace(view, events=events, seat=None, known_roles=(), private=(),
+                     own_vote=None, vote_memory=(), requested_silence=False,
+                     minutes=0, round=0)
+    return _plan(public)
+
+
+@lru_cache(maxsize=32)
+def _plan(public):
+    worlds = _worlds(public)
+    if not worlds:
+        return None
+    alive = public.alive
+    target, cleared, reason = _vote(worlds, alive)
+    # During discussion, plan for the proposed execution. At dusk recompute
+    # from the actual ballot, never give a dead seat an order.
+    dusk = alive if public.phase is Phase.NIGHT else alive - {target}
+    testers, seers = _test(worlds, dusk)
+    guards = _guard(worlds, dusk)
+    pairs = len({tuple(i for i, r in enumerate(w) if r is R.WOLF) for w in worlds})
+    return Council(pairs, cleared, target, testers, seers, guards, reason)
+
+
+def address(game, order, *, opening, participant=None):
+    """One public invitation and one public summary, on the ordinary clock."""
+    v = replace(game.view(), participant=participant)
+    if not active(v):
+        return False
+    speaker = next((i for i in order if i != 0), None)
+    if speaker is None:
+        return False
+    if opening:
+        if v.day != 2:
+            return False
+        text = invitation()
+    else:
+        plan = council(v)
+        if not plan:
+            return False
+        speaker = next((i for i in order if i in plan.cleared),
+                       next((i for i in order if i not in (0, plan.target)), speaker))
+        text = plan.message()
+    if any(isinstance(e, Speech) and e.day == v.day and e.text == text for e in v.events):
+        return False
+    game.speak(speaker, text)
+    return True

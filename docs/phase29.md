@@ -84,7 +84,7 @@
 
 ```sh
 python3 -m examples.playtest old --phase21 --seed 7201 --games 64 --jobs 4
-python3 -m examples.playtest new --seed 7201 --games 64 --jobs 4
+python3 -m examples.playtest new --phase29 --seed 7201 --games 64 --jobs 4
 python3 -m examples.phase29 --baseline old --current new --seed 7201 --games 64 --csv comparison.csv > report.json
 ```
 
