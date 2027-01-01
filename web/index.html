@@ -42,10 +42,13 @@
 </div>
 <dialog id="modal" class="paper" aria-labelledby="modal-title"></dialog>
 <div id="notice" role="status" hidden></div>
+<div id="restoring" role="status" hidden><div class="paper"><b id="restore-label"></b>
+ <progress id="load-progress"></progress><small>初期配役から操作をたどっています</small></div></div>
 <noscript>このゲームを遊ぶには JavaScript を有効にしてください。</noscript>
 <script type="text/plain" id="worker-code">@@worker.js@@</script>
 <script type="application/json" id="engine-data">@@bundle@@</script>
 <script type="text/plain" id="licenses">@@licenses@@</script>
+<script>@@archive.js@@</script>
 <script>@@app.js@@</script>
 </body>
 </html>

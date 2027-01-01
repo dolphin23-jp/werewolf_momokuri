@@ -42,11 +42,11 @@ self.onmessage = async ({data}) => {
       await boot(data.bundle);
       self.postMessage({ready:true});
     } else {
-      const state = JSON.parse(dispatch(JSON.stringify(data)));
-      self.postMessage({state});
+      const progress = (done, total) => self.postMessage({progress:{done, total}});
+      self.postMessage(JSON.parse(dispatch(JSON.stringify(data), progress)));
     }
   } catch (error) {
-    console.error(error);
+    if(!dispatch)console.error(error);
     self.postMessage({error:String(error), fatal:!dispatch});
   }
 };

@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "build": "python3 -m web.build",
-    "test:browser": "node web/smoke.cjs"
+    "test:browser": "node web/smoke.cjs",
+    "test:archive": "node web/archive-test.cjs"
   },
   "dependencies": {
     "pyodide": "0.27.7"

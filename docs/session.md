@@ -26,7 +26,7 @@ print(game.state()["events"][-1]["text"])
 
 `Session(variant="A", seed=0, human=1, requested=None, samples=2)` で開始します。`requested` は希望役職の小文字名または `Role`、省略時は無作為です。`samples` はAIが各候補を試す初回の回数です。増やすと計算に時間がかかります。
 
-画面は `state()` を読み、操作ごとに `act({...})` を1回呼んでから再取得します。[ブラウザー用の窓口](../web/bridge.py) は `type="start"` で作成し、以後は同じ操作を受け取って更新後の状態をJSONで返します。
+画面は `state()` を読み、操作ごとに `act({...})` を1回呼んでから再取得します。[ブラウザー用の窓口](../web/bridge.py) は `type="start"` で[記録付きセッション](record.md)を作り、以後は同じ操作を受け取ります。戻り値の `state` が表示用の状態、`record` は保存専用です。後者を他席の推理や会話に渡してはいけません。
 
 | 状況 | 送る操作 |
 |---|---|
@@ -42,6 +42,7 @@ print(game.state()["events"][-1]["text"])
 ## 情報の扱いと検証
 
 - `phase` は `night`・`day`・`voting`・`ended`。日付は `day`、残り時間は `minutes`、投票回は `round`、生存席は `alive` です。
+- `unanswered` は手番の参加者宛ての未回答の質問や依頼を、当日の発言番号で新しい順に返します。AIの発言は表示時に[人物の話し方](voices.md)を適用します。
 - `pov` から見える役職だけが `roles` に入り、不明席は `null` です。`claims` は公開COです。`events` は公開ログ、`private` はその席の夜行動や狼の相談、`own_vote` は自分の未開票の票です。死亡後も参加者の視点は固定されます。画面には `state()` の内容だけを渡してください。
 - 終局後は `outcome.side` が決着、`outcome.winners` が個人勝者です。`review.reports` は実際の夜行動と死因、`review.plans` はAIの発言時の戦術、`review.decisions` はAIの候補順位・他席からの見られ方の推定・判断の補正理由を含みます。各狼の襲撃提案と実際の襲撃先は異なる場合があります。少数試行の勝率にはばらつきがあります。
 - `python -m unittest tests.test_session -v` で全4配役の参加・観戦、秘密情報、役職報告、早期投票、占い依頼から夜の実行までを確認できます。

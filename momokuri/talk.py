@@ -264,6 +264,15 @@ def _choose(view, nominations, previous):
     eligible = frozenset(i for i in targets if reads.get(i) is not False)
     village = role not in (Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX, Role.BAT)
     belief = None
+    if role is Role.SLAVE:
+        noble = next(i for i, r in known.items() if r is Role.NOBLE)
+        # Seek a vote while the village still has time for a missed execution.
+        # Never cite the private identity or pretend to have investigated it.
+        if noble in eligible and len(view.alive) >= 7 and pressure[noble] < 2:
+            if pressure[noble]:
+                return Plan(noble, f"私も席{noble}が気になる。今日はここに入れたい。")
+            if previous != noble:
+                return Plan(noble, f"まだ迷ってるけど、吊るなら席{noble}かな。みんなはどう見てる？")
     if village and view.day >= 3 and view.variant != "B":
         belief = infer(view)
         plan = fox_plan(belief, voter=seat)

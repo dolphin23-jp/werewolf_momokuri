@@ -228,3 +228,45 @@ dialog summary{cursor:pointer;font-weight:700}
  .roster{column-gap:7px}
  .playing #under{letter-spacing:0;font-size:11px}
 }
+
+/* Keep the controls in place while a replay advances. */
+#restoring{position:fixed;inset:0;z-index:100;background:#061337bb;display:grid;place-items:center}
+#restoring .paper{display:grid;gap:12px;padding:30px;width:min(86vw,370px)}
+#load-progress{accent-color:var(--red);width:100%}
+nav .resume{color:#1c263c;background:#ffdf9f}
+.reference{color:#864426;font-size:12px;padding:2px 6px;background:#f4e6d4;border-radius:5px;margin-left:4px}
+.history form{margin-top:10px}
+.history form button{white-space:nowrap}
+.history form select{flex:1}
+#modal p{overflow-wrap:anywhere}
+.file-choice{position:relative}
+.file-choice label{display:flex;align-items:center;justify-content:center}
+#record-file{position:absolute;inset:0;height:100%;opacity:0;cursor:pointer;margin:0}
+.file-choice:focus-within{outline:3px solid var(--red);outline-offset:3px;border-radius:10px}
+#seek{appearance:auto;min-height:16px;accent-color:var(--red);cursor:pointer;padding:0;margin:0}
+#chapter{width:auto;min-height:32px;padding:4px 6px}
+#position{font-variant-numeric:tabular-nums}
+.seek-head{gap:4px;white-space:nowrap;font-size:13px}
+.seek-head small{font-size:12px}
+@media(max-width:560px){
+ nav .glass{padding:8px 10px;font-size:12px;white-space:nowrap}
+ nav [data-act=help] span,nav .glass.square{display:none}
+ nav [data-act=help]{padding:8px}
+ nav .glass svg{height:16px;width:16px}
+ .logo h1{font-size:19px;letter-spacing:.06em;white-space:nowrap}
+}
+@media(max-width:380px){
+ .logo svg,nav [data-act=archive] svg{display:none}
+ .logo h1{font-size:18px}
+ nav .glass{padding:8px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .enter-stage>*{animation:enter-stage .55s ease-out}
+ .arrive{animation:arrive .23s ease-out}
+ .new-life .face{animation:new-life .85s ease-out}
+ .departed .face{animation:departed .75s ease-out}
+ @keyframes enter-stage{from{opacity:0;transform:scale(.9) translateY(6px);filter:blur(2px)}}
+ @keyframes arrive{from{opacity:.3;transform:translateY(5px)}}
+ @keyframes new-life{from{filter:grayscale(1)}45%{filter:brightness(1.85) sepia(.55)}}
+ @keyframes departed{from{filter:none}50%{filter:sepia(1) brightness(.75)}}
+}

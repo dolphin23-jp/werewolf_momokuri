@@ -11,7 +11,7 @@ from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner, staged_votes
 from .claims import records
-from .events import Phase, View
+from .events import Ability, Action, Phase, Speech, View
 from .inference import Belief, Evidence, ExecutionRisk, infer
 from .intents import IntentRead
 from .lines import LineRead
@@ -91,6 +91,84 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
             if dead:
                 return Move.REVIVE, dead + ([None] if view.rules.allow_skip_revival else [])
     return None
+
+
+def _personal_vote(view, role, belief, others):
+    """Exploit an open invitation to coordinate without access to submitted votes."""
+    calls = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
+             and e.day == view.day and e.nomination is not None}
+    if not calls:
+        return frozenset()
+    if role is Role.SLAVE:
+        noble = next(i for i, r in view.known_roles if r is Role.NOBLE)
+        if (noble in others and noble in calls.values() and len(view.alive) >= 5
+                and (len(view.alive) >= 7 or belief.living_counts(Role.WOLF).get(1, 0) >= 0.6)):
+            return frozenset({noble})
+        return frozenset()
+    pack = {i for i, r in view.known_roles if r is Role.WOLF and i in others}
+    if len(view.alive) <= 2 * len(pack) + 2:
+        return frozenset()  # An early wolf win may strand the spy.
+    alternatives = others - pack
+    if 0 in alternatives and belief.possible_roles(0) == {Role.FOX}:
+        return frozenset({0})
+    if any(i not in pack and target in pack for i, target in calls.items()):
+        tally = Counter(calls.values())
+        # A wolf's declared counter-candidate must have independent support.
+        joint = {t for i, t in calls.items() if i in pack and t in alternatives and tally[t] >= 2}
+        if joint:
+            return frozenset(joint)
+    return alternatives
+
+
+def _focus(view: View, role: Role, kind: Move, belief: Belief) -> frozenset[int]:
+    """Prefer effective actions when the actor's hard information settles a choice.
+
+    An empty set leaves every legal option in contention. A sampled probability
+    close to one, including a high-weight hypothesis, is never a deduction.
+    """
+    others = view.alive - {view.seat}
+    if kind is Move.DIVINE:
+        seen = {a.target for a in view.private if isinstance(a, Action)
+                and a.ability is Ability.DIVINE}
+        # A cursed fox can return in C. A previous white need not be safe.
+        stale = {i for i in seen & others if not belief.allows({i: Role.FOX})}
+        if view.day == 1 and view.variant == "B":
+            stale.add(0)  # Always non-wolf and there is no fox to curse.
+        return others - stale if stale else frozenset()
+    if kind is Move.GUARD:
+        # Wolves cannot be attacked. An attack never kills a fox, while
+        # protection cannot stop a curse. Keep all options if none can help.
+        return frozenset(i for i in others
+                         if belief.possible_roles(i) - {Role.WOLF, Role.FOX})
+    if kind is not Move.VOTE or view.round != 1:
+        return frozenset()
+    if role is Role.WOLF:
+        wolves = {i for i, r in view.known_roles if r is Role.WOLF and i in view.alive}
+        if len(view.alive) == 2 * len(wolves) + 1:
+            # A live fox here would already have ended the game. The wolves
+            # need just one execution, even if they had earlier planned a bus.
+            return others - wolves
+        return frozenset()
+    if role is Role.SPY or (
+            role is Role.SLAVE and any(i in others and r is Role.NOBLE
+                                       for i, r in view.known_roles)):
+        return _personal_vote(view, role, belief, others)
+    if role in (Role.MADMAN, Role.BAT, Role.FOX):
+        return frozenset()
+
+    # On a completely solved board, shooting at a known human based on a
+    # lucky rollout discards the village's information advantage. Preserve
+    # alternatives on an unresolved board and on every runoff.
+    wolves, foxes = set(), set()
+    for i in others:
+        possible = belief.possible_roles(i)
+        if possible == {Role.WOLF}:
+            wolves.add(i)
+        elif possible == {Role.FOX}:
+            foxes.add(i)
+        elif possible & {Role.WOLF, Role.FOX}:
+            return frozenset()
+    return frozenset(foxes if foxes and len(wolves) == 1 else wolves | foxes)
 
 
 def _priorities(
@@ -228,11 +306,20 @@ def _close(
     return gap <= errors * sqrt(max(0, (n * changed - gap * gap) / (n - 1)))
 
 
+def _needs_more(first, other):
+    """Use the spare sampling budget before trusting a lone winning trial."""
+    if first == other:
+        return False
+    if first.count(Preference.WIN) == 1 and not other.count(Preference.WIN):
+        return True
+    return _close(first, other, Preference.WIN)
+
+
 def _rank(
     results: dict[int | None, list[Preference | None]],
     priorities: dict[int | None, float],
     rng: Random, *, plan: FoxPlan | None = None, declared: int | None = None,
-    avoid: int | None = None,
+    avoid: int | None = None, focus: frozenset[int] = frozenset(),
 ) -> tuple[tuple[Option, ...], str]:
     options = []
     for target, runs in results.items():
@@ -248,14 +335,18 @@ def _rank(
     # A handful of simulated draws should not trump an exact, large risk
     # of ending the game for the fox. Apply only on the opening ballot,
     # when the alternative is competitive for actual individual wins.
-    if plan is not None:
+    finalists = [o for o in options if o.target != avoid or avoid is None]
+    if focus:
+        finalists = [o for o in finalists if o.target in focus] or finalists
+    if plan is not None and any(o.target == plan.target for o in finalists):
         alternative = next(o for o in options if o.target == plan.target)
-        first = options[0]
+        first = finalists[0]
         if (alternative.win > 0 and first.win - alternative.win <= 0.10
                 and _close(results[first.target], results[plan.target], Preference.WIN, errors=2)):
             options.remove(alternative)
             return (alternative, *options), "fox_risk"
-    finalists = [o for o in options if avoid is None or o.target != avoid]
+    if declared not in {o.target for o in finalists}:
+        declared = None
     criterion = "forced"
     for outcome in (Preference.WIN, Preference.DRAW, Preference.TEAM):
         if len(finalists) < 2:
@@ -308,6 +399,7 @@ def decide(
         return None
     kind, targets = options
     belief = infer(view, evidence=evidence)
+    focus = _focus(view, role, kind, belief)
     trust = belief.credibility()
     risks = belief.execution_risks() if kind is Move.VOTE else {}
     plan = None
@@ -335,6 +427,7 @@ def decide(
     )
     rng = Random(f"{seed}:{view.seat}:{view.day}:{view.round}:{kind.value}")
     results = {t: [] for t in targets}
+    viable = [t for t in targets if (not focus or t in focus) and (avoid is None or t != avoid)]
     # Double the paired sample on close calls. In the endgame fewer
     # actions remain, so spend up to one more doubling on the decision.
     budget = 4 * samples if len(view.alive) <= 5 else 2 * samples
@@ -347,14 +440,12 @@ def decide(
             for target in targets:
                 outcome = Forecast(view, roles, scenario_seed, suspects, signals).play(view, target)
                 results[target].append(outcome)
-        best = max(results.values(), key=lambda runs: runs.count(Preference.WIN))
-        if len(best) >= budget or not any(
-            runs != best and _close(best, runs, Preference.WIN) for runs in results.values()
-        ):
+        best = max((results[t] for t in viable), key=lambda runs: runs.count(Preference.WIN))
+        if len(best) >= budget or not any(_needs_more(best, results[t]) for t in viable):
             break
         batch = len(best)
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
-                               declared=declared, avoid=avoid)
+                               declared=declared, avoid=avoid, focus=focus)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
                     belief.lines, board, adjustments)

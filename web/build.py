@@ -25,7 +25,7 @@ def package():
 
 def main():
     page = (HERE / "index.html").read_text(encoding="utf-8")
-    for name in ("style.css", "app.js", "worker.js"):
+    for name in ("style.css", "app.js", "archive.js", "worker.js"):
         page = page.replace(f"@@{name}@@", (HERE / name).read_text(encoding="utf-8"))
     for name in ("village", "day", "faces"):
         image = (HERE / "assets" / f"{name}.webp").read_bytes()

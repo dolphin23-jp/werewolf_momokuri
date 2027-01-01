@@ -1,21 +1,27 @@
-"""Worker-only entry point. No JS interop or executable input in player commands."""
+"""Worker-only entry point. No executable input or imported board state."""
 
 import json
 
-from momokuri import Role
-from momokuri.session import Session
+from momokuri.record import Record
 
-_session = None
+_record = None
 
 
-def dispatch(raw):
-    global _session
+def dispatch(raw, progress=None):
+    global _record
     command = json.loads(raw)
-    if command["type"] == "start":
-        role = command.get("requested")
-        _session = Session(variant=command["variant"], seed=command["seed"],
-                           human=command.get("human"), requested=Role(role) if role else None,
-                           samples=command.get("samples", 4))
+    kind = command["type"]
+    if kind == "frame":
+        state = _record.frame(command["index"], command.get("seat"), command.get("reveal", False))
+        result = {"state": state}
     else:
-        _session.act(command)
-    return json.dumps(_session.state(), separators=(",", ":"), ensure_ascii=False)
+        if kind == "start":
+            _record = Record(variant=command["variant"], seed=command["seed"],
+                             human=command.get("human"), requested=command.get("requested") or None,
+                             samples=command.get("samples", 4))
+        elif kind == "restore":
+            _record = Record.restore(command["record"], progress)
+        elif kind != "result":
+            _record.act(command)
+        result = {"state": _record.session.state(), "record": _record.export()}
+    return json.dumps(result, separators=(",", ":"), ensure_ascii=False)

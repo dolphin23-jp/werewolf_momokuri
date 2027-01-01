@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 from momokuri import Role, Side
+from momokuri.claims import NAMES
 from momokuri.roles import validate_roster
 
 
@@ -84,7 +85,29 @@ def _summary(rows: list[dict]) -> dict:
     }
 
 
-def compare(old: dict, new: dict, *, mode: str = "talk") -> dict:
+def _role_pairs(pairs):
+    """Pair personal results seat by seat. The first seat may win or return to play."""
+    roles = {}
+    for before, after in pairs:
+        for row in (before, after):
+            winners = row["winners"]
+            if (not isinstance(winners, list) or len(set(winners)) != len(winners)
+                    or any(type(i) is not int or not 0 <= i < 10 for i in winners)):
+                raise ValueError(f"個人勝者が不正です seed={row['seed']}")
+        for seat, role in enumerate(before["roles"]):
+            stats = roles.setdefault(role, {"total": 0, "first": 0, "old": 0, "new": 0,
+                                            "gained": [], "lost": []})
+            was, now = seat in before["winners"], seat in after["winners"]
+            stats["total"] += 1
+            stats["first"] += seat == 0
+            stats["old"] += was
+            stats["new"] += now
+            if was != now:
+                stats["gained" if now else "lost"].append({"seed": before["seed"], "seat": seat})
+    return roles
+
+
+def compare(old: dict, new: dict, *, mode: str = "talk", roles: bool = False) -> dict:
     """Compare two loaded benchmark reports by variant and seed, ignoring row order."""
     if mode not in MODES:
         raise ValueError(f"不明なモード {mode}")
@@ -107,6 +130,8 @@ def compare(old: dict, new: dict, *, mode: str = "talk") -> dict:
             "new": _summary([right[k] for k in keys]),
             "side_flip_seeds": [k[1] for k in keys if left[k]["side"] != right[k]["side"]],
         }
+        if roles:
+            summary[variant]["role_pairs"] = _role_pairs((left[k], right[k]) for k in keys)
     return {"mode": mode, "samples": samples, "summary": summary}
 
 
@@ -122,6 +147,11 @@ def print_summary(report: dict) -> None:
             if key.startswith("fox_") and (old[key]["count"] or new[key]["count"]):
                 line += f"　シード {old[key]['seeds']} → {new[key]['seeds']}"
             print(line)
+        if "role_pairs" in data:
+            print("  個人勝利　旧 → 新 / 延べ配役数（初日席の回数を内数で表示）")
+            for role, item in data["role_pairs"].items():
+                print(f"    {NAMES[Role(role)]}　{item['old']} → {item['new']} / {item['total']}"
+                      f"（初日{item['first']}）　勝利に変化 {len(item['gained'])}・勝利を失う {len(item['lost'])}")
 
 
 def main() -> None:
@@ -129,11 +159,12 @@ def main() -> None:
     parser.add_argument("old", type=Path, help="旧ベンチマークJSON")
     parser.add_argument("new", type=Path, help="新ベンチマークJSON")
     parser.add_argument("--mode", choices=MODES, default="talk", help="比較するモード（既定はtalk）")
+    parser.add_argument("--roles", action="store_true", help="同じ席の個人勝敗を役職ごとに比較")
     parser.add_argument("--json", type=Path, help="比較結果の保存先")
     args = parser.parse_args()
     try:
         reports = [json.loads(path.read_text(encoding="utf-8")) for path in (args.old, args.new)]
-        result = compare(*reports, mode=args.mode)
+        result = compare(*reports, mode=args.mode, roles=args.roles)
         if args.json:
             args.json.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     except (OSError, ValueError, KeyError, TypeError, IndexError) as exc:

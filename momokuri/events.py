@@ -109,6 +109,7 @@ class Rebuttal:
 class DialogueKind(StrEnum):
     ASK = auto()
     WHY = auto()
+    OPINION = auto()
     VOTE = auto()
     DIVINE = auto()
     GUARD = auto()
@@ -117,7 +118,11 @@ class DialogueKind(StrEnum):
     REFUSE = auto()
     AGREE = auto()
     DISSENT = auto()
+    COUNTER = auto()
     NOMINATE = auto()
+    FOLLOW = auto()
+    SUSPECT = auto()
+    SUPPORT = auto()
     FOX = auto()
     PP = auto()
 

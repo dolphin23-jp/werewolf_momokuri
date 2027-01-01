@@ -3,6 +3,7 @@
 from dataclasses import dataclass, replace
 from functools import lru_cache
 
+from ._exchange import stances
 from ._tactics import FoxPlan, fox_plan
 from .claims import records
 from .events import Ballot, Phase, Speech, View
@@ -77,6 +78,7 @@ def _estimate(view: View) -> Perspective:
     reports = {a: {c.target: c.is_wolf for c in claims if c.is_wolf is not None}
                for a, claims in ledger.items()}
     nominations, endorsed, votes = {}, {}, {}
+    opinions = stances(view.events, view.day)
     current = False
     for event in view.events:
         if isinstance(event, Ballot) and event.day >= view.day - 1:
@@ -94,6 +96,8 @@ def _estimate(view: View) -> Perspective:
         targets = view.alive - {i}
         declared, voted = nominations.get(i), votes.get(i)
         favored = endorsed.get(i)
+        if opinions.get((i, favored)) == 1:
+            favored = None
         own = reports.get(i, {})
         trust = list(baseline)
         trust[i] = None
@@ -110,6 +114,11 @@ def _estimate(view: View) -> Perspective:
                 scale *= 1.25
             if j == favored:
                 scale *= 0.4
+            # A tentative opinion shifts this speaker's expected vote only.
+            # A concrete proposal, report or open ballot already carries more weight.
+            if (not current and j not in (declared, voted, favored) and j not in own
+                    and j not in reports.get(favored, {})):
+                scale *= 1.5 ** opinions.get((i, j), 0)
             testimony = reports.get(j, {})
             if trust[j] is not None:
                 opposed = testimony.get(i) or any(

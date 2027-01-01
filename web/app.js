@@ -10,6 +10,8 @@ const names = ['村長','モモ','レオン','リリィ','シオン','ガルド'
 const people = ['村の創始者の家系。初日の襲撃先。','花屋の看板娘。季節の草花に詳しい。','旅の剣士。村外れの道を見張っている。','焼き菓子が自慢のパン職人。','古い記録を守る図書館司書。','祭りの準備に忙しい鍛冶屋。','星の動きを追う旅の占星家。','森と村を行き来する薬草採り。','遠い国から来た人形師。','噂を集めて歌にする吟遊詩人。'];
 const ids = names.map((_,i)=>i);
 const icons = {
+ save:'M12 3V16M6 10L12 16L18 10M3 15V21H21V15',
+ history:'M3 12A9 9 0 1 1 6 19M3 5V12H10M12 7V12L16 15',
  player:'M16 8a4 4 0 1 0-8 0a4 4 0 1 0 8 0M4 21v-2c0-8 16-8 16 0v2',
  eye:'M2 12Q12 -3 22 12Q12 27 2 12M15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0',
  book:'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
@@ -97,6 +99,9 @@ function seatLayout(){
  });
 }
 new ResizeObserver(seatLayout).observe($('board'));
+window.addEventListener('resize',()=>{
+ if(game?.replay&&tab==='log')$('scroll').scrollTop=$('scroll').scrollHeight;
+});
 function roster(v){
  const list=deck(v);
  return `<div class="roster">${[...new Set(list)].map(r=>btn('role:'+r,
@@ -117,6 +122,7 @@ function showLobby(){
 }
 function renderTable(){
  const s=game, human=s?s.human:lobby.human;
+ $('center').classList.remove('enter-stage');
  const last=s?.events.at(-1);
  const current=s?.phase==='day'&&last?.type==='speech'?last:null;
  const ended=!!s?.outcome;
@@ -139,7 +145,9 @@ function renderTable(){
  seatLayout();
 }
 function render(){
- $('nav').innerHTML=(game?btn('leave','退村','glass'):'')+btn('help',icon('book')+'遊び方','glass')+
+ const records=game?(game.outcome||game.replay?'':btn('archive',icon('save')+(storageWarning?'手動保存':'保存'),'glass')):
+  btn('archive',icon('history')+'対局記録','glass')+(slots.running?btn('load:running','続きから','glass resume'):'');
+ $('nav').innerHTML=records+(game&&!game.replay?btn('leave','退村','glass'):'')+btn('help',icon('book')+'<span>遊び方</span>','glass','aria-label="遊び方"')+
    (document.fullscreenEnabled?btn('full',icon('full'),'glass square','title="全画面を切り替える" aria-label="全画面を切り替える"'):'');
  document.body.classList.toggle('playing',!!game);
  document.body.classList.toggle('light-sky',game?.phase==='day'||game?.phase==='voting');
@@ -149,6 +157,19 @@ function render(){
 function notify(text){
  const n=$('notice');n.hidden=false;n.textContent=text;
  clearTimeout(alertTimer);alertTimer=setTimeout(()=>n.hidden=true,4500);
+}
+function animateChange(before,after){
+ if(!before||speed===8&&auto||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ if(after.replay&&before.replay&&after.replay.index!==before.replay.index+1)return;
+ if(after.phase!==before.phase||after.round!==before.round){
+  $('center').classList.add('enter-stage');
+  for(const i of ids){
+   if(before.alive.includes(i)!==after.alive.includes(i))$('seat'+i).classList.add(alive(i)?'new-life':'departed');
+  }
+ }else if(before.events.length<after.events.length){
+  $('center').querySelector('.bubble')?.classList.add('arrive');
+  $('scroll').querySelector('.comment:last-child')?.classList.add('arrive');
+ }
 }
 function modal(title,content){
  stopAuto();
@@ -167,8 +188,9 @@ function help(){
  ${btn('guide',icon('book')+'役職と勝利条件','dark wide')}
  <h3>夜と初日犠牲者</h3><p>初日の襲撃先は村長です。村長は人狼以外のどの役職にもなり、生存・蘇生時はAIとして行動します。狼同士は夜だけ相談できます。</p>
  <h3>議論と投票</h3><p>「次へ」でAIが発言します。自動進行はいつでも停止できます。昼は仮想12時間。発言で時間が進み、同票なら再投票し、初回を含む4回目も同票なら引き分けます。</p>
- <h3>話しかける</h3><p>「質問・依頼」から宛先を選ぶか、「席3、誰を疑う？」「席4、席5を占って」などと送ります。名前でも入力できます。定型表現以外は会話ログに残り、AIは文意を自動判定しません。役職の宣言や騙りには「CO」を使います。</p>
- <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。ページを閉じると対局は終了します。</p>
+ <h3>話しかける</h3><p>「質問・依頼」から選ぶか、「レオン、リリィをどう思う？」「席4、席5を占って」「なぜ？」などと送ります。疑いや支持、対案などを文型に沿って読み取ります。認識できない文章もログに残ります。役職や判定の宣言は「CO」から行います。</p>
+ <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。発言の返信番号から元の発言を確認できます。</p>
+ <h3>保存とリプレイ</h3><p>操作のたびにこの端末に自動保存します。保存が制限される環境では「手動保存」でJSONを保存してください。「対局記録」から再開できます。終局後の「リプレイ」では議論を巻き戻し、当時の視点と実際の配役を見比べられます。</p>
  <details><summary>動作環境とライセンス</summary><p>対局はこの端末で実行されます。通信とAPIキーは不要です。</p><pre>${esc($('licenses').textContent)}</pre></details>`);
 }
 
@@ -178,10 +200,13 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':'';
+ const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const reply=e.dialogue?.reply_to||e.rebuttal?.reply_to;
+ const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
   ${btn('info:'+e.actor,avatars(e.actor),'tiny-face','aria-label="'+names[e.actor]+'"')}
   <div><b>${names[e.actor]}</b> ${number?'<small class="ordinal">#'+number+'</small>':''} ${tags?'<small class="tag">'+tags+'</small>':''}
+  ${ref?btn('reference:'+ref[0]+'-'+ref[1],'↩ '+(ref[0]===e.day?'':ref[0]+'日目 ')+'#'+ref[1],'reference'):''}
   <div>${label(e.text)}</div></div></article>`;
 }
 function ballot(e){
@@ -196,7 +221,7 @@ function eventLog(e,number){
  return `<div class="system">${text}</div>`;
 }
 function welcome(s){
- if(s.phase!=='night'||s.day!==1)return '';
+ if(s.replay||s.phase!=='night'||s.day!==1)return '';
  const me=s.human,role=s.roles[me];
  if(me==null)return '<div class="history"><h3>観戦モード</h3><p>AIの対局を自動で進めます。公開視点から各席の視点に切り替えると、その席の役職や能力結果を確認できます。</p></div>';
  return `<div class="welcome"><div class="large-face">${avatars(me)}</div>
@@ -254,6 +279,7 @@ function thoughts(){
 function mayPlay(){return game.human!==null&&alive(game.human)&&!game.outcome}
 function mayStep(){
  const s=game;
+ if(s.replay)return s.replay.index<s.replay.last;
  return !s.outcome&&!s.need&&!(s.phase==='day'&&mayPlay()&&s.discussion_done);
 }
 function blockAuto(){
@@ -261,10 +287,11 @@ function blockAuto(){
 }
 function controls(){
  const s=game,me=mayPlay();
- if(s.outcome)return btn('again','もう一度遊ぶ','primary wide');
+ if(s.replay)return replayControls(s);
+ if(s.outcome)return '<div class="line">'+btn('replay',icon('history')+'リプレイ','dark')+btn('again','もう一度遊ぶ','primary')+'</div>';
  let tools='';
  if(s.phase==='day'&&me){
-   tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼','light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
+   tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼'+(s.unanswered.length?' '+s.unanswered.length:''),s.unanswered.length?'primary':'light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
    btn('vote',s.own_vote==null?'投票':'投票済','light',s.own_vote==null?'':'disabled')}</div>
    <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>`;
  }
@@ -279,7 +306,7 @@ function controls(){
 
 
 function showMatch(){
- const s=game, end=!!s.outcome, who=s.pov;
+ const s=game, end=!!s.outcome&&!s.replay, who=s.pov;
  const wasTyping=document.activeElement?.id==='text', cursor=$('text')?.selectionStart;
  const prev=$('scroll');
  const scroll=prev?.dataset.tab===tab?prev:null;
@@ -287,7 +314,7 @@ function showMatch(){
  const offset=scroll?.scrollTop||0;
  const options=end?{result:'結果',log:'議論',votes:'投票',private:'個人',thoughts:'思考'}:{log:'議論',co:'CO',votes:'投票',private:'個人'};
  $('panel').className='paper match';
- $('panel').innerHTML=`<div class="between head-row"><h2>${end?'対局結果':s.day+'日目　'+phases[s.phase]}</h2>
+ $('panel').innerHTML=`<div class="between head-row"><h2>${s.replay?'リプレイ':end?'対局結果':s.day+'日目　'+phases[s.phase]}</h2>
    ${s.human==null||end?`<select id="pov" aria-label="観戦視点">${opt('','公開視点',who===null)+seatOpts(ids,who)}</select>`:
    btn('role:'+s.roles[s.human],roleIcon(s.roles[s.human])+roles[s.roles[s.human]][0],'role-row')}</div>
    <div class="tabs">${Object.entries(options).map(([k,v])=>btn('tab:'+k,v,'','aria-pressed="'+(k===tab)+'"')).join('')}</div>
@@ -300,7 +327,7 @@ function showMatch(){
 }
 function loading(){
  if($('progress'))$('progress').hidden=!pending;
- document.querySelectorAll('.controller button:not([data-act="auto"]),#pov,#start').forEach(b=>{
+ document.querySelectorAll('.controller button:not([data-act="auto"]),#pov,#start,#chapter,#seek').forEach(b=>{
   if(pending&&!b.disabled){b.disabled=true;b.dataset.waiting=1}
   else if(!pending&&b.dataset.waiting){b.disabled=false;delete b.dataset.waiting}
  });
@@ -310,7 +337,7 @@ function schedule(){
  clearTimeout(timer);
  if(!auto||pending)return;
  if(blockAuto()){stopAuto();return}
- timer=setTimeout(()=>send({type:'step'}),speed===8?30:1800/speed);
+ timer=setTimeout(()=>game.replay?seek(game.replay.index+1):send({type:'step'}),speed===8?30:1800/speed);
 }
 function send(action){
  if(pending)return;
@@ -321,11 +348,20 @@ function send(action){
 function handleError(message){
  const error=message.split('\n').filter(Boolean).at(-1).replace(/^\w+Error: /,'');
  const mapped={'invalid night for this ability':'その夜はまだ能力を使えません。','a report must concern another seat and a completed night':'自分以外の対象と、過去の夜を選んでください。','a joint play has already been agreed for this night':'今夜の作戦は相談済みです。'};
- pending=null;stopAuto();render();notify(mapped[error]||error);
+ $('restoring').hidden=true;
+ const restoring=pending?.type==='restore';
+ pending=null;stopAuto();render();notify(restoring?'復元できませんでした。'+error:mapped[error]||error);
 }
 worker.onerror=()=>handleError('AIの起動に失敗しました。最新のブラウザで再読み込みしてください。');
 worker.onmessage=({data})=>{
  if(data.ready){ready=true;if(pending)worker.postMessage(pending);return}
+ if(data.progress){
+  const {done,total}=data.progress;
+  $('load-progress').max=total;$('load-progress').value=done;
+  $('restore-label').textContent='対局を復元しています　'+done+' / '+total;
+  return;
+ }
+ $('restoring').hidden=true;
  if(data.error){
   if(data.fatal){
    pending=null;showLobby();
@@ -335,18 +371,24 @@ worker.onmessage=({data})=>{
  }
  const action=pending,prev=game;
  game=data.state;pending=null;
+ if(data.record)savePosition(data.record);
  if(action.type==='speak'||game.phase!=='day')draft='';
- if(action.type==='start'){
-  tab='log';auto=game.human==null;
+ if(['start','restore'].includes(action.type)){
+  tab='log';auto=game.human==null&&action.type==='start';
+  Object.assign(lobby,{human:game.human,variant:game.variant,requested:journal.setup.requested||''});
   reviewSeat=ids.find(i=>i!==game.human&&i!==0);
  }
- if(!prev?.outcome&&game.outcome)tab='result';
+ if(!game.replay&&game.outcome&&(!prev?.outcome||action.type==='result'))tab='result';
+ if(game.replay&&!prev?.replay)tab='log';
  if(action.type==='pov'&&game.pov!==null&&tab!=='thoughts')tab='private';
  if(action.type==='whisper')tab='private';
  if(action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
  if(action.type==='step'&&game.phase==='day'&&prev?.phase==='night')tab='log';
  if(blockAuto())auto=false;
  render();schedule();
+ if(action.type==='restore'&&restoredReplay&&game.outcome){seek(0,null);return}
+ if(game.replay&&tab==='log')$('scroll').scrollTop=$('scroll').scrollHeight;
+ animateChange(prev,game);
 };
 function openAction(value=null,early=false){
  const s=game,kind=early?'vote':s.need;
@@ -380,25 +422,41 @@ function reportInputs(){
  <label for="read-target">対象</label><select id="read-target">${seatOpts(ids.filter(i=>i!==s.human),last?.target)}</select></div>`:'';
  if($('reading'))$('read-fields').hidden=!$('reading').value;
 }
+function responses(){
+ const today=game.events.filter(e=>e.type==='speech'&&e.day===game.day);
+ return game.unanswered.map(n=>{
+  const e=today[n-1],{kind,target}=e.dialogue;
+  const options=[['回答拒否','保留']];
+  if(kind==='opinion')options.unshift(['席'+target+'が少し気になる','疑っている'],['席'+target+'を信じたい','信じている']);
+  else if(!['ask','why'].includes(kind))options.unshift(['賛成','賛成'],['反対','反対']);
+  const picks=game.targets.filter(i=>i!==target);
+  const counter=['vote','pp'].includes(kind);
+  return `<div class="history"><b>${names[e.actor]}　#${n}</b><p>${label(e.text)}</p>
+   <div class="line">${options.map(([cmd,title])=>btn('reply:#'+n+' '+cmd,title,'light')).join('')+
+    (['ask','why','opinion'].includes(kind)?btn('write:'+n,'理由を書く','dark'):'')}</div>
+   ${(counter||['ask','why'].includes(kind))&&picks.length?`<form class="flex" data-response="${n}" data-counter="${counter}">
+    <select aria-label="候補を選ぶ">${seatOpts(picks)}</select><button class="light">${counter?'対案を出す':'候補を答える'}</button></form>`:''}</div>`;
+ }).join('');
+}
 function askForm(i=null){
  const others=game.targets;
- const pending=game.events.filter(e=>e.type==='speech'&&e.day===game.day&&e.dialogue?.to===game.human);
- modal('質問・依頼',`<form id="request">
+ modal('質問・依頼',responses()+`<form id="request">
  <label for="topic">話したいこと</label><select id="topic">
- ${Object.entries({ask:'質問　誰を疑う？',why:'質問　理由を教えて',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
+ ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
  ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
  fox:'狐を告発',pp:'PPを呼びかける',...(others.some(n=>game.claims[n])?{trust:'COした人を支持する'}:{})}).map(([k,v])=>opt(k,v)).join('')}</select>
  <div id="addr"><label for="to">発言相手</label><select id="to">${seatOpts(others,i)}</select></div>
  <div id="obj" hidden><label for="object">対象</label><select id="object"></select></div>
- <button class="dark wide">発言する</button></form>
- ${pending.length?'<h3>質問・依頼への返事</h3><p>回答する場合は「回答 」の後に理由を入力するか、「席3を疑う」のように発言します。</p><div class="line">'+['賛成','反対','回答拒否'].map(x=>btn('reply:'+x,x,'light')).join('')+'</div>':''}`);
+ <button class="dark wide">発言する</button></form>`);
 }
 function requestInputs(){
- const topic=$('topic').value,to=Number($('to').value),solo=['nominate','fox','pp'].includes(topic);
+ const topic=$('topic').value,solo=['nominate','fox','pp','support','suspect'].includes(topic);
+ let to=Number($('to').value);
  $('addr').hidden=solo;
  $('obj').hidden=['ask','why','trust'].includes(topic);
  if(topic==='trust')$('to').innerHTML=seatOpts(game.targets.filter(i=>game.claims[i]),to);
  else if($('to').options.length!==game.targets.length)$('to').innerHTML=seatOpts(game.targets,to);
+ to=Number($('to').value);
  const options=topic==='revive'?ids.filter(i=>!alive(i)):(solo?game.targets:game.alive.filter(i=>i!==to&&(topic!=="vote"||i!==game.human)));
  $('object').innerHTML=seatOpts(options);
 }
@@ -435,13 +493,7 @@ function startMatch(){
  send({type:'start',variant:lobby.variant,seed,human:lobby.human,requested:lobby.human?lobby.requested:null});
 }
 function back(){
- clearTimeout(timer);auto=false;draft='';tab='log';game=null;render();
-}
-function download(){
- const file=new Blob([JSON.stringify({...game,names},null,2)],{type:'application/json'});
- const link=document.createElement('a');link.href=URL.createObjectURL(file);
- link.download='momokuri-'+game.variant+'-'+Date.now()+'.json';link.click();
- setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+ clearTimeout(timer);auto=false;draft='';tab='log';game=null;journal=null;render();
 }
 document.addEventListener('click',event=>{
  const button=event.target.closest('[data-act]');
@@ -453,30 +505,59 @@ document.addEventListener('click',event=>{
  }
  if(a==='help'){help();return}
  if(a==='guide'||a==='role'){guide(v||null);return}
- if(a==='auto'){auto=!auto;showMatch();schedule();return}
+ if(a==='auto'){
+  auto=!auto;
+  if(game.replay&&auto&&game.replay.index===game.replay.last)return seek(0);
+  showMatch();schedule();return;
+ }
  if(a==='speed'){speed=({1:2,2:4,4:8,8:1})[speed];showMatch();schedule();return}
  if(a==='tab'){tab=v;showMatch();return}
  if(pending){notify('AIの処理が終わるまでお待ちください。');return}
  dialog.close();
+ if(a==='archive')return archive();
  if(a==='seat'||a==='info'){
   if(a==='seat'&&game?.need&&game.targets.includes(i)&&game.need!=='depart')openAction(i);
   else info(i);return;
  }
  if(!game){
+  if(a==='load')return restoreRecord(slots[v].record);
+  if(a==='replace-file')return restoreRecord(selectedRecord);
+  if(a==='forget')return modal('この記録を削除しますか？','<p>この端末の'+(v==='running'?'中断した対局':'前回の対局')+'を削除します。</p>'+btn('delete:'+v,'削除','primary wide')+btn('archive','戻る','light wide'));
+  if(a==='delete'){
+   try{localStorage.removeItem(storagePrefix+v)}catch{}
+   slots[v]=null;render();return archive();
+  }
   if(a==='variant'){lobby.variant=v;if(!roleTypes(v).includes(lobby.requested))lobby.requested=''}
   if(a==='watch')lobby.human=null;
   if(a==="join"&&!lobby.human)lobby.human=1;
   if(a==='pick')lobby.human=i;
   if(a==='character')return modal('キャラを選ぶ','<p>参加する席を選んでください。役職はキャラに関係なく決まります。</p><div class="picker">'+ids.slice(1).map(j=>btn('pick:'+j,avatars(j)+names[j],'person')).join('')+'</div>');
-  if(a==='start')return startMatch();
+  if(a==='start'&&slots.running)return overwriteWarning('replace-match');
+  if(a==='start'||a==='replace-match')return startMatch();
   render();return;
  }
  stopAuto();
+ if(a==='reference'){
+  const [day,n]=v.split('-').map(Number);
+  const source=game.events.filter(e=>e.day===day&&e.type==='speech')[n-1];
+  if(source)modal(day+'日目の発言　#'+n,'<h3>'+names[source.actor]+'</h3><p>'+label(source.text)+'</p>');
+  return;
+ }
+ if(game.replay){
+  const r=game.replay;
+  if(a==='leave'||a==='result')send({type:'result'});
+  if(a==='prev'||a==='next')seek(r.index+(a==='prev'?-1:1));
+  if(a==='look')seek(r.index,i);
+  if(a==='reveal')seek(r.index,game.pov,!r.reveal);
+  return;
+ }
  switch(a){
+  case 'replay':seek(0,null);break;
+  case 'export':saveFile({record:journal},'save');break;
   case 'again':case 'exit':back();break;
   case 'leave':
    if(game.outcome)back();
-   else modal('退村しますか？','<p>現在の対局を終了して村の設定に戻ります。</p>'+btn('exit','退村する','primary wide')+btn('close','対局を続ける','light wide'));break;
+   else modal('村の設定に戻りますか？','<p>'+(storageWarning?'ページを閉じると中断した対局が消えます。保存する場合は先にダウンロードしてください。':'中断した対局は「続きから」で再開できます。')+'</p>'+btn('exit','中断して退村する','primary wide')+btn('close','対局を続ける','light wide'));break;
   case 'look':send({type:'pov',seat:i});break;
   case 'step':case 'end_day':send({type:a});break;
   case 'action':openAction();break;
@@ -486,11 +567,12 @@ document.addEventListener('click',event=>{
   case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
   case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
   case 'reply':send({type:'speak',text:v});break;
+  case 'write':draft='#'+v+' 回答 ';$('text').value=draft;$('text').focus();break;
   case 'whisper':whisperForm();break;
   case 'challenge':modal('発言を選ぶ',game.replies.map((m,j)=>btn('answer:'+j,label(m),'light wide')).join('')+
     game.challenges.map((m,j)=>btn('cite:'+j,label(m),'light wide')).join(''));break;
   case 'answer':case 'cite':send({type:a==='answer'?'rebut':'challenge',index:i});break;
-  case 'download':download();break;
+  case 'download':saveFile({...game,names,record:journal},'review');break;
  }
 });
 // Pause before an IME starts composing text so the input is never replaced mid-composition.
@@ -501,11 +583,27 @@ document.addEventListener('focusin',e=>{
    if(toggle)toggle.innerHTML=icon('play')+'自動';
  }
 });
-document.addEventListener('input',e=>{if(e.target.id==='text'){draft=e.target.value;if(auto)stopAuto()}});
+document.addEventListener('input',e=>{
+ if(e.target.id==='text'){draft=e.target.value;if(auto)stopAuto()}
+ if(e.target.id==='seek')$('position').textContent=(Number(e.target.value)+1)+' / '+(game.replay.last+1);
+});
+document.addEventListener('pointerdown',e=>{
+ if(['seek','chapter','pov'].includes(e.target.id)&&auto){
+  auto=false;clearTimeout(timer);
+  const toggle=document.querySelector('[data-act="auto"]');
+  if(toggle)toggle.innerHTML=icon('play')+(game.replay?'再生':'自動');
+ }
+});
 document.addEventListener('change',e=>{
  const {id,value}=e.target;
+ if(id==='record-file')return openJournal(e.target.files[0]);
+ if(id==='seek'||id==='chapter'){stopAuto();return seek(Number(value))}
  if(id==='requested')lobby.requested=value;
- if(id==='pov'){stopAuto();send({type:'pov',seat:value===''?null:Number(value)})}
+ if(id==='pov'){
+  stopAuto();const seat=value===''?null:Number(value);
+  if(game.replay){tab=seat===null?'log':'private';return seek(game.replay.index,seat)}
+  send({type:'pov',seat});
+ }
  if(id==='review-seat'){reviewSeat=Number(value);showMatch();$('scroll').scrollTop=0}
  if(id==='claim-role')reportInputs();
  if(id==='reading')$('read-fields').hidden=!value;
@@ -516,6 +614,10 @@ document.addEventListener('submit',e=>{
  if(pending)return;
  const id=e.target.id;
  let action;
+ if(e.target.dataset.response){
+  const q='席'+e.target.querySelector('select').value;
+  action={type:'speak',text:'#'+e.target.dataset.response+' '+(e.target.dataset.counter==='true'?'反対、'+q+'を吊ろう':q+'を疑う')};
+ }
  if(id==='say'){
    let text=$('text').value.trim();if(!text)return;
    names.forEach((n,i)=>{text=text.replaceAll(n,'席'+i)});
@@ -534,7 +636,7 @@ document.addEventListener('submit',e=>{
    const to=Number($('to').value),topic=$('topic').value,target=$('object').value;
    if(!$('obj').hidden&&!target){$('modal').close();notify('対象がいません。');return}
    const p='席'+to+'、',q='席'+target;
-   action={type:'speak',text:({ask:p+'誰を疑う？',why:p+'理由を教えて',vote:p+q+'に投票して',divine:p+q+'を占って',guard:p+q+'を護衛して',revive:p+q+'を蘇生して',nominate:q+'を吊ろう',fox:q+'は狐',pp:'PP '+q,trust:'席'+to+'の発言を支持します。'})[topic]};
+   action={type:'speak',text:({ask:p+'誰を疑う？',opinion:p+q+'をどう思う？',suspect:q+'が少し気になる',support:q+'を信じたい',why:p+'理由を教えて',vote:p+q+'に投票して',divine:p+q+'を占って',guard:p+q+'を護衛して',revive:p+q+'を蘇生して',nominate:q+'を吊ろう',fox:q+'は狐',pp:'PP '+q,trust:'席'+to+'の発言を支持します。'})[topic]};
    if(topic==='trust')action.trust=to;
  }
  if(id==='whisper-form'){

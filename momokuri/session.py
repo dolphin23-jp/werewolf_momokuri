@@ -5,18 +5,30 @@ from random import Random
 
 from .autoplay import _attack
 from .claims import active_claims
-from .dialogue import converse, propose_dialogue, requested_target
-from .events import Ability, Claim, Phase, Tactic
+from .dialogue import converse, pending, propose_dialogue, requested_target
+from .events import Ability, Claim, Phase, Speech, Tactic
 from .game import Game
 from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
+from .voices import voice
 
 
 def _event(item):
     return {"type": type(item).__name__.lower(), **asdict(item)}
+
+
+def public_log(events, human):
+    """Voice only AI lines. Display wording never changes the clock or the evidence."""
+    result = []
+    for i, event in enumerate(events):
+        item = _event(event)
+        if isinstance(event, Speech) and event.actor != human:
+            item["text"] = voice(event, events[:i])
+        result.append(item)
+    return result
 
 
 def _choices(view):
@@ -73,9 +85,10 @@ class Session:
             "round": view.round, "minutes": view.minutes, "human": self.human, "pov": self.pov,
             "alive": sorted(view.alive), "roles": [known.get(i) for i in range(10)],
             "claims": [claims.get(i) for i in range(10)],
-            "events": [_event(e) for e in view.events], "private": [_event(e) for e in view.private],
+            "events": public_log(view.events, self.human), "private": [_event(e) for e in view.private],
             "need": need, "targets": targets, "own_vote": view.own_vote,
             "discussion_done": self._done and view.phase is Phase.DAY,
+            "unanswered": [number for number, _ in pending(view)] if choices else [],
             "challenges": list(choices.get("challenge", {}).values()),
             "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
         }
@@ -189,7 +202,8 @@ class Session:
             else:
                 g.nominate(v.seat, plan.target, plan.text, trust=plan.trust, cites=plan.cites)
             self._plans.append({"day": v.day, "actor": v.seat, "target": plan.target,
-                                "tactic": plan.tactic, "focus": plan.focus, "text": plan.text})
+                                "tactic": plan.tactic, "focus": plan.focus,
+                                "text": voice(g.view().events[-1], v.events)})
             return
         for v in views:
             message = propose_dialogue(v, initiate=True)

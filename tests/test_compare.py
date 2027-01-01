@@ -33,6 +33,22 @@ def benchmark(*games):
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_role_pairs_follow_individual_winners_and_first_seat(self):
+        old = benchmark(spy.play(True), spy.play(False))
+        new = benchmark(spy.play(False), spy.play(True))
+        new["games"].reverse()
+        result = compare(old, new, roles=True)["summary"]["F"]["role_pairs"]
+        self.assertEqual(result["spy"], {"old": 1, "new": 1, "total": 2, "first": 0,
+                                         "gained": [{"seed": 42, "seat": 9}],
+                                         "lost": [{"seed": 43, "seat": 9}]})
+        self.assertEqual(result["fox"]["first"], 2)
+        self.assertEqual(result["wolf"]["total"], 4)
+        self.assertEqual(len(result["wolf"]["gained"]), 2)
+        self.assertEqual(sum(x["total"] for x in result.values()), 20)
+        old["games"][1]["winners"] = [9, 9]
+        with self.assertRaises(ValueError):
+            compare(old, new, roles=True)
+
     def test_align_by_seed_and_separate_fox_wins(self):
         old = benchmark(last_wolf(), spy.play(True), last_wolf())
         new = benchmark(spy.play(True), spy.play(False), last_wolf())
