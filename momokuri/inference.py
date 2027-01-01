@@ -8,8 +8,9 @@ from random import Random
 from ._constraints import among, counts, night_mask, status_mask
 from ._rosters import RosterIndex, index
 from ._testimony import testimony
-from .events import Ability, Action, Ballot, Dawn, View, Whisper
+from .events import Ability, Action, Ballot, Dawn, View, VoteReason, Whisper
 from .roles import Role
+from .votes import vote_factors
 
 
 class Contradiction(ValueError):
@@ -78,6 +79,7 @@ class Belief:
     _possible: int = field(repr=False)
     _groups: tuple[tuple[int, float], ...] = field(repr=False)
     _support: tuple[tuple[int, int], ...] = field(repr=False)
+    vote_reasons: tuple[VoteReason, ...] = ()
 
     def credibility(self) -> dict[int, float]:
         """Mass compatible with each other speaker's card and entire active story."""
@@ -213,6 +215,7 @@ _ACTOR = {
 
 def infer(
     view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
+    use_votes: bool = True,
 ) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
@@ -278,5 +281,7 @@ def infer(
     if orders or alive != view.alive:
         raise Contradiction("unmatched night actions or inconsistent living seats")
     reports, support = testimony(idx, view) if use_claims else ([], {})
-    groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports)
-    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups, tuple(support.items()))
+    votes, reasons = vote_factors(idx, view.events, view.seat, use_claims) if use_votes else ([], ())
+    groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes)
+    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups,
+                  tuple(support.items()), reasons)

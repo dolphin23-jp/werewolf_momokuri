@@ -59,6 +59,29 @@ class Claim:
             raise ValueError("only readings have a black or white result")
 
 
+class ReasonKind(StrEnum):
+    MISMATCH = auto()
+    BLACK_DODGE = auto()
+    WHITE_VOTE = auto()
+    RESCUE = auto()
+
+
+@dataclass(frozen=True)
+class VoteReason:
+    """A public citation. Actor is the voter, target the actual recipient.
+
+    Other is the proposed or previous target, when relevant. No hidden card,
+    probability, or inferred intention is part of the citation.
+    """
+
+    kind: ReasonKind
+    day: int
+    round: int
+    actor: int
+    target: int
+    other: int | None = None
+
+
 @dataclass(frozen=True)
 class Speech:
     day: int
@@ -67,6 +90,7 @@ class Speech:
     minutes: int
     claim: Claim | None = None
     nomination: int | None = None
+    reason: VoteReason | None = None
 
 
 @dataclass(frozen=True)

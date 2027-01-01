@@ -7,9 +7,10 @@ from random import Random
 from ._tactics import MIN_CREDIBILITY, fox_plan
 from ._wolf import accused_partner, partner_reading
 from .claims import Claim, records
-from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View, Whisper
-from .inference import Contradiction, infer
+from .events import Ability, Action, Ballot, Dawn, Phase, ReasonKind, Speech, View, VoteReason, Whisper
+from .inference import Belief, Contradiction, infer
 from .roles import Role
+from .votes import describe, pivotal, vote_reasons
 
 
 _ABILITY = {
@@ -73,7 +74,7 @@ def _bluff(view, role, history, seed):
 
     def plausible(extra=()):
         try:
-            infer(replace(cover, private=orders + extra), use_claims=False)
+            infer(replace(cover, private=orders + extra), use_claims=False, use_votes=False)
             return True
         except Contradiction:
             return False
@@ -157,8 +158,33 @@ def propose_claim(view: View, *, seed: int = 0) -> Claim | None:
     return None if history else Claim(role)
 
 
-def propose_nomination(view: View) -> tuple[int, str] | None:
-    """React to readings once per day. A proposal is not a binding vote."""
+def _argument(
+    view: View, belief: Belief, targets: frozenset[int], pressure: Counter,
+) -> VoteReason | None:
+    """Choose something the speaker can substantiate in the public log."""
+    cited = {e.reason.actor for e in view.events if isinstance(e, Speech)
+             and e.day == view.day and e.reason is not None}
+    if len(cited) >= 2:
+        return None
+    candidates = {}
+    for reason in belief.vote_reasons:
+        actor = reason.actor
+        if (reason.day != view.day - 1 or actor not in targets
+                or actor in cited or pressure[actor] >= 2):
+            continue
+        p = belief.distribution(actor)
+        hostile = p[Role.WOLF] + p[Role.MADMAN] + p[Role.SPY] + p[Role.FOX]
+        # A change of vote is common. Ask only when the voter's role is
+        # already in doubt. Prioritize a direct conflict with their own CO.
+        verdict = reason.kind in (ReasonKind.BLACK_DODGE, ReasonKind.WHITE_VOTE)
+        if hostile < (0.30 if verdict else 0.45):
+            continue
+        candidates[reason] = (verdict, pivotal(reason, view.events), hostile)
+    return max(candidates, key=candidates.get, default=None)
+
+
+def propose_statement(view: View) -> VoteReason | tuple[int, str] | None:
+    """Suggest one nomination, preserving the citation for a public challenge."""
     if not isinstance(view, View) or view.seat is None:
         raise ValueError("a seat-specific View is required")
     seat = view.seat
@@ -205,6 +231,14 @@ def propose_nomination(view: View) -> tuple[int, str] | None:
         ):
             return actor, f"席{claim.target}の判定が私と逆だね。席{actor}に投票したい。"
 
+    if view.day >= 3 and any(r.day == view.day - 1 for r in vote_reasons(view.events)):
+        belief = belief or infer(view)
+        # A claimed seer should not campaign against their own public white.
+        eligible = frozenset(i for i in targets if reads.get(i) is not False)
+        reason = _argument(view, belief, eligible, pressure)
+        if reason is not None:
+            return reason
+
     # A bystander can endorse a credible black report. Limit repetitions,
     # and avoid encouraging a village win when playing for the wolves.
     if known[seat] in (Role.WOLF, Role.MADMAN, Role.SPY):
@@ -230,3 +264,11 @@ def propose_nomination(view: View) -> tuple[int, str] | None:
         if belief.probability({wolf: Role.WOLF}) > 0.45:
             return wolf, f"席{wolf}の占い結果は信じにくい。狼の騙りを疑っているよ。"
     return None
+
+
+def propose_nomination(view: View) -> tuple[int, str] | None:
+    """Convenience form for clients that only need a target and public text."""
+    proposal = propose_statement(view)
+    if isinstance(proposal, VoteReason):
+        return proposal.actor, describe(proposal, view.events)
+    return proposal

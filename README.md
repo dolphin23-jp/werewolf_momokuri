@@ -13,6 +13,7 @@ python -m examples.strategy
 python -m examples.strategy --variant B --seed 31 --detail --review 3
 python -m examples.benchmark --variant A --games 2 --seed 31 --json report.json
 python -m examples.fox
+python -m examples.debate
 python -m examples.inference
 python -m examples.spy
 python -m unittest discover -v
@@ -56,6 +57,23 @@ python -m examples.fox
 [新旧の比較ツール](examples/compare.py)は `examples.benchmark` の出力を村・シードで照合し、全席の配役と初回試行数が一致する場合に集計します。通常は会話あり同士、`--mode silent` では会話なし同士を比較します。陣営別の結果に加え、狐を残して最後の狼を処刑した局、狼の囲い・身内切り・仲間への投票があった局をシード付きで確認できます。
 
 [特殊Aの固定局面](examples/fox.py)は、初回検証のシード32を4日目の占い報告まで再現します。過去の配役と行動は進行役が保持し、席1・2・9にはそれぞれ自分から見える情報だけを渡します。[戦略変更の検証記録](docs/tactics.md)には比較条件と実測結果をまとめています。
+
+## 発言と投票を照らし合わせる
+
+[特殊Bの固定局面](examples/debate.py)では、席1が席2を黒と報告して投票を提案し、実際には席8に投票します。AIはどの候補が何票を得たかを確認し、翌日に次のように発言します。
+
+> 2日目、席1は自分が●を出した席2を推したのに、初回は席8に投票。提案どおりなら席2が吊れていたよ。席1を疑ってる。
+
+```sh
+python -m examples.debate
+python -m examples.strategy --variant F --seed 77 --samples 8 --detail
+python -m examples.evaluate_votes report.json --json scores.json
+```
+
+- `infer(view)` は開票済みの票と、その時点までに公開されたCO・投票提案を使います。`infer(view, use_votes=False)` で投票行動の重み付けを外せます。処刑結果や能力結果の照合は両方で行います。
+- `vote_reasons(view.events)` で公開記録から引用できる事例を取得できます。`belief.vote_reasons` は本人の行動を除いた一覧です。提案と投票が違うだけで人外とは断定しません。個々の事例をどの程度重く扱うかは[検証記録](docs/vote-evidence.md)を参照してください。
+- 自動対戦は `propose_statement(view)` の返り値を使います。`VoteReason` の場合は `game.challenge(席, 根拠)` で公開記録との一致を検査して発言します。通常の提案は `game.nominate(席, 対象, 本文)`、発言を控える場合は `None` です。`propose_nomination` では従来どおり対象と本文だけを取得できます。
+- ベンチマークのJSONには根拠付きの発言を `arguments` として記録します。[採点ツール](examples/evaluate_votes.py)は同じ対局を再生し、3日目以降の各朝に投票情報を加えた場合と外した場合の推定誤差を比べます。
 
 ## AI同士の情報共有と騙り
 

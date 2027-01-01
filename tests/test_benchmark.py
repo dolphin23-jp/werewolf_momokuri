@@ -2,8 +2,8 @@ import json
 import unittest
 from unittest.mock import call, patch
 
-from examples import benchmark, spy
-from momokuri import Claim, Game, Role, Rules
+from examples import benchmark, debate, spy
+from momokuri import Claim, Game, ReasonKind, Role, Rules, vote_reasons
 from tests.test_game import execute
 
 
@@ -21,6 +21,28 @@ def draw_with_claims(roles=spy.ROLES):
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_reasoned_nominations_preserve_speaker_and_cited_ballot(self):
+        game = debate.position()
+        reason = vote_reasons(game.view().events)[0]
+        game.challenge(3, reason)
+        speech = game.view().events[-1]
+        game.challenge(7, reason)
+        execute(game, 1)
+        game.resolve_night(attack=3)
+        execute(game, 2)
+        row = benchmark._record(game, 42, "talk")
+        other = benchmark._record(spy.play(False), 43, "talk")
+        self.assertEqual(len(row["nominations"]), 3)
+        self.assertEqual(json.loads(json.dumps(row["arguments"][0])), {
+            "day": 3, "actor": 3, "target": 1, "text": speech.text,
+            "reason": {"kind": ReasonKind.BLACK_DODGE.value, "day": 2, "round": 1,
+                       "actor": 1, "target": 8, "other": 2},
+        })
+        summary = benchmark._summary([row, other])
+        self.assertEqual(summary["arguments"], 2)
+        self.assertEqual(summary["argument_kinds"], {ReasonKind.BLACK_DODGE.value: 2})
+        self.assertEqual(summary["games_with_arguments"], {"count": 1, "total": 2, "rate": 0.5})
+
     def test_paired_rates_and_replay_data(self):
         with patch.object(benchmark, "play", side_effect=[
             spy.play(True), draw_with_claims(), spy.play(False), spy.play(False),

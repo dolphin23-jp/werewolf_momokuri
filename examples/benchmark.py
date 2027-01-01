@@ -26,6 +26,7 @@ def _record(game: Game, seed: int, mode: str) -> dict:
         {"day": e.day, "actor": e.actor, **asdict(e.claim)}
         for e in events if isinstance(e, Speech) and e.claim is not None
     ]
+    nominations = [e for e in events if isinstance(e, Speech) and e.nomination is not None]
     # Read each message at the sender only. Recipients also have a copy.
     whispers = sorted((w for i, role in enumerate(game.roles) if role is Role.WOLF
                        for w in game.view(i).private if isinstance(w, Whisper) and w.actor == i),
@@ -40,7 +41,12 @@ def _record(game: Game, seed: int, mode: str) -> dict:
         "claims": claims, "co": len(declared),
         "bluffs": sum(game.roles[i] != role for i, role in declared),
         "nominations": [{"day": e.day, "actor": e.actor, "target": e.nomination}
-                        for e in events if isinstance(e, Speech) and e.nomination is not None],
+                        for e in nominations],
+        "arguments": [
+            {"day": e.day, "actor": e.actor, "target": e.nomination,
+             "text": e.text, "reason": asdict(e.reason)}
+            for e in nominations if e.reason is not None
+        ],
         "whispers": [asdict(w) for w in whispers],
         "ballots": [asdict(e) for e in events if isinstance(e, Ballot)],
         "nights": [asdict(r) for r in game.reports],
@@ -72,6 +78,7 @@ def _summary(rows: list[dict]) -> dict:
     sides = Counter(row["side"] for row in rows)
     co = sum(row["co"] for row in rows)
     bluffs = sum(row["bluffs"] for row in rows)
+    kinds = Counter(a["reason"]["kind"] for row in rows for a in row["arguments"])
     nights = [night for row in rows for night in row["nights"]]
     survivors = Counter(row["roles"][i] for row in rows for i in row["alive"])
     causes = Counter(cause for night in nights for _, cause in night["deaths"])
@@ -85,6 +92,8 @@ def _summary(rows: list[dict]) -> dict:
         "bluffs": bluffs, "bluffs_per_game": bluffs / n,
         "games_with_bluffs": _rate(sum(r["bluffs"] > 0 for r in rows), n),
         "bluff_share": _rate(bluffs, co),
+        "arguments": kinds.total(), "argument_kinds": dict(sorted(kinds.items())),
+        "games_with_arguments": _rate(sum(bool(r["arguments"]) for r in rows), n),
         "bat_survival": _rate(survivors[Role.BAT], dealt[Role.BAT]),
         "substitutions": _rate(causes[Cause.SUBSTITUTE], dealt[Role.SLAVE]),
         "revivals": _rate(sum(r["revived"] is not None for r in nights),
@@ -162,6 +171,8 @@ def print_summary(report: dict) -> None:
             print(f"  CO {data['co']}件（{data['co_per_game']:.2f}件/局）"
                   f"　騙り {data['bluffs']}件（{data['bluffs_per_game']:.2f}件/局）"
                   f"　騙りがあった局 {_show(data['games_with_bluffs'])}")
+            print(f"  根拠付きの投票提案 {data['arguments']}件"
+                  f"　提案があった局 {_show(data['games_with_arguments'])}")
             metric, description = {
                 "A": ("bat_survival", "蝙蝠の終局時生存"),
                 "B": ("substitutions", "奴隷が身代わりになった局"),

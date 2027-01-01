@@ -3,10 +3,10 @@
 from collections.abc import Callable
 from random import Random
 
-from .events import Phase, View
+from .events import Phase, View, VoteReason
 from .game import Game
 from .strategy import Decision, Move, decide
-from .talk import propose_claim, propose_nomination
+from .talk import propose_claim, propose_statement
 
 
 def _discuss(game: Game, seed: int) -> None:
@@ -25,9 +25,12 @@ def _discuss(game: Game, seed: int) -> None:
         if game.minutes != before:
             continue
         for seat in order:
-            suggestion = propose_nomination(game.view(seat))
+            suggestion = propose_statement(game.view(seat))
             if suggestion is not None:
-                game.nominate(seat, *suggestion)
+                if isinstance(suggestion, VoteReason):
+                    game.challenge(seat, suggestion)
+                else:
+                    game.nominate(seat, *suggestion)
                 if game.phase is not Phase.DAY:
                     return
         if game.minutes == before:

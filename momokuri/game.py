@@ -5,10 +5,14 @@ from collections.abc import Mapping
 from random import Random
 
 from .claims import active_claims, render
-from .events import Ability, Action, Ballot, Claim, Dawn, Howl, Phase, Silence, Speech, View, Whisper
+from .events import (
+    Ability, Action, Ballot, Claim, Dawn, Howl, Phase, ReasonKind, Silence, Speech, View,
+    VoteReason, Whisper,
+)
 from .night import NightReport, Rules, resolve
 from .outcome import Outcome, evaluate
 from .roles import Role, deal, validate_roster
+from .votes import describe, vote_reasons
 
 
 class Game:
@@ -179,12 +183,24 @@ class Game:
             raise ValueError("cannot nominate yourself")
         self._say(actor, text, nomination=target)
 
+    def challenge(self, actor: int, reason: VoteReason) -> None:
+        """Cite a verifiable past ballot. The speaker may still be bluffing."""
+        self._require(Phase.DAY)
+        self._living(actor)
+        if (not isinstance(reason, VoteReason) or not isinstance(reason.kind, ReasonKind)
+                or any(type(i) is not int for i in (reason.actor, reason.day, reason.round, reason.target))
+                or (reason.other is not None and type(reason.other) is not int)
+                or reason.actor == actor or reason not in vote_reasons(self._events)):
+            raise ValueError("expected a public vote reason about another seat")
+        self._living(reason.actor)
+        self._say(actor, describe(reason, self._events), nomination=reason.actor, reason=reason)
+
     def speak(self, actor: int, text: str) -> None:
         self._say(actor, text)
 
     def _say(
         self, actor: int, text: str, *, claim: Claim | None = None,
-        nomination: int | None = None,
+        nomination: int | None = None, reason: VoteReason | None = None,
     ) -> None:
         self._require(Phase.DAY)
         self._living(actor)
@@ -192,7 +208,7 @@ class Game:
             raise ValueError("empty speech")
         text = text.strip()
         cost = min(60, 15 * ((len(text) + 19) // 20), self.minutes)
-        self._events.append(Speech(self.day, actor, text, cost, claim, nomination))
+        self._events.append(Speech(self.day, actor, text, cost, claim, nomination, reason))
         self._elapse(cost)
 
     def silence(self, actor: int) -> None:
