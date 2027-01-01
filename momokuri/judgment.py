@@ -1,6 +1,8 @@
 """Evaluate an argument from one listener's prefix. Never give these notes to a speaker."""
 from dataclasses import dataclass
 
+from . import revision
+from .version import revising
 from .claims import records
 from .events import Speech
 from .roles import Role as R
@@ -65,6 +67,8 @@ def assess(view, belief, board, number, speech):
     def result(status, why, delta=0.):
         return Assessment(number, speaker, t, other, status, why, interest or "直接の利害は不明", intent, delta)
 
+    if revising.get() and (reason := revision.invalid(view, number, belief)):
+        return result("失効", reason)
     # Compare original premises with today's active stories. Re-claiming a
     # withdrawn role does not silently reinstate an old proposal.
     n = 0

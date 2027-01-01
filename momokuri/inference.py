@@ -113,6 +113,13 @@ class Belief:
         """Mass compatible with each other speaker's card and entire active story."""
         return {actor: self._mass(mask) for actor, mask in self._support}
 
+    def story_possible(self, actor: int) -> bool:
+        """Hard feasibility of the full active report, independent of its soft weight."""
+        return bool(self._possible & dict(self._support).get(actor, 0))
+
+    def story_and_wolf(self, actor: int, target: int) -> float:
+        return self._mass(dict(self._support).get(actor, 0) & self._index.mask(target, Role.WOLF))
+
     def execution_risks(self) -> dict[int, ExecutionRisk]:
         """Evaluate each hypothetical execution on the same weighted rosters.
 

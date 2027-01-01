@@ -363,6 +363,33 @@ function showCommitments(){
  modal('今日の宣言と約束','<p>本人の投票宣言と、引き受けた夜の依頼を表示します。投票先の変更は再宣言で伝えられます。投票済みの票は変わりません。</p>'+
   commitments(book,game.day)+(book.votes.some(([i])=>i===game.human)?btn('reply:投票宣言を撤回します','投票宣言を撤回','light wide'):''));
 }
+function revisionReview(d){
+ const r=d.revision;
+ if(!r)return '';
+ const estimate=p=>p>0&&p<.001?'&lt;0.1%':p<1&&p>.999?'>99.9%':(100*p).toFixed(1)+'%';
+ const changes=r.change,test=r.experiment,lines=[];
+ if(r.release)lines.push(label(r.release));
+ for(const [n,sources] of Object.entries(r.premises||{})){
+  if(sources.length)lines.push('#'+n+' の前提　'+sources.map(b=>
+   b.day+'日目#'+b.number+' '+names[b.actor]+'の'+roles[b.role][0]+
+   (b.target==null?'':' → '+names[b.target]+(b.black?'●':'○'))+(b.active?'':'（失効）')).join('、'));
+ }
+ if(changes){
+  lines.push('<b>'+changes.day+'日目の初票からの変化</b>');
+  if(changes.facts.length)lines.push('新しい情報の一部　'+changes.facts.map(label).join(' ／ '));
+  for(const b of changes.claims)lines.push(names[b.actor]+'の'+esc(b.role)+'申告　'+estimate(b.before)+' → '+
+    (b.after==null?'失効':estimate(b.after))+'　'+esc(b.reason));
+  if(changes.claims.length)lines.push('追加報告を含む申告全体が成立する内訳の重みです。本人の誠実さとは別です。');
+  for(const b of changes.suspects.slice(0,3))lines.push(names[b.actor]+'の狼推定　'+estimate(b.before)+' → '+estimate(b.after));
+ }
+ if(test){
+  lines.push('<b>占い先　'+names[test.original]+(test.selected===test.original?'を維持':' → '+names[test.selected])+'</b>');
+  lines.push('先読みの勝ち・引き分け・陣営成績と呪殺の見込みを下げない範囲で、申告の検証に役立つ候補を優先。');
+  for(const b of test.alternatives)lines.push(names[b.target]+'を占うと '+names[b.source]+'の申告の整合度は '+estimate(b.prior)+
+    ' → ●なら '+estimate(b.black)+' ／ ○なら '+estimate(b.white)+'（情報量 '+b.bits.toFixed(3)+' bit）');
+ }
+ return lines.length?'<details class="revision"><summary>推理と方針の見直し</summary><p>'+lines.join('</p><p>')+'</p></details>':'';
+}
 function argumentReview(d){
  if(!d.judgments?.length)return '';
  const before=d.without_argument_weight;
@@ -388,7 +415,7 @@ function thoughts(){
   ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
   ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
   <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
-  ${argumentReview(d)}${socialReview(d)}
+  ${revisionReview(d)}${argumentReview(d)}${socialReview(d)}
   ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
   <details><summary>候補別の先読み結果（各${d.samples}試行）</summary>
   ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${Math.round(o.win*d.samples)}勝 / ${d.samples}回（${percent(o.win)}）</div>`).join('')}</details>
@@ -470,7 +497,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -481,7 +508,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;

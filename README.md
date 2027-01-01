@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 51〜53　根拠が変わったときの再検討
+
+[前提の失効、信用の見直し、占い先の再選択と比較用の対局](docs/phase53.md)
+
 ## Phase 48〜50　主張と利害の検討
 
 [進行案への異議、終局後の評価、条件を揃えた比較](docs/phase50.md)

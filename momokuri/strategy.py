@@ -2,12 +2,12 @@
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict
 from enum import StrEnum, auto
 from math import sqrt
 from random import Random
 
-from . import debate, judgment
+from . import debate, judgment, revision
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner, staged_votes
@@ -20,7 +20,7 @@ from .outcome import Preference
 from .perspective import Perspective, perspective
 from .positions import targets_by_actor
 from .roles import Role
-from .version import judging, advanced, integrated, legacy, modern
+from .version import revising, judging, advanced, integrated, legacy, modern
 from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
@@ -83,6 +83,7 @@ class Decision:
     pledged: bool = False
     judgments: tuple[judgment.Assessment, ...] = ()
     without_argument_weight: int | None = None
+    review: dict | None = None
 
     @property
     def target(self) -> int | None:
@@ -480,6 +481,12 @@ def decide(
     pledged = bool(advice and view.seat in signals.promises)
     if advice and not pledged and role in VILLAGE:
         declared = None
+    review = {} if revising.get() else None
+    if revising.get() and kind is Move.VOTE and view.round == 1:
+        review["snapshot"] = revision.snapshot(view, belief)
+        if role in VILLAGE and (release := revision.vote_basis(view, view.seat, belief)):
+            review["release"] = release + "。投票宣言にこだわらず再検討。"
+            promise, declared = False, None
     board = perspective(view)
     readings = _understand(view, belief, board) if advice else ()
     priority, adjustments = _priorities(
@@ -489,13 +496,19 @@ def decide(
         if judging.get() and (turns := debate._turns(view)):
             rows = judgment.evaluate(view, belief, debate.routes(view, belief), turns)
             changes = judgment.priorities(rows)
+            if revising.get():
+                review["premises"] = {str(row.number): [asdict(b) for b in revision.trace(view, row.number)]
+                                      for row in rows}
         else:
             changes = debate.adjustment(view, belief)
         for target, amount in changes.items():
             priority[target] += amount
             adjustments += (Adjustment(target, "debate", amount,
                 f"議論で示された進行を自分の内訳で再評価。席{target}を先にする利点 {amount:+.3f}。"),)
-        for target, amount in recommendations(readings).items():
+        advisers = readings
+        if revising.get():
+            advisers = [r for r in readings if not r.committed or not revision.vote_basis(view, r.other, belief)]
+        for target, amount in recommendations(advisers).items():
             if target in targets and amount:
                 priority[target] += amount
                 adjustments += (Adjustment(target, "social", amount,
@@ -549,6 +562,11 @@ def decide(
     if integrated.get() and not protocol and kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
         from .dialogue import requested_target
         agreement = requested_target(view, Ability(kind.value))
+        if (revising.get() and agreement in targets and focus and agreement not in focus
+                and kind in (Move.GUARD, Move.DIVINE)):
+            review["release"] = f"席{agreement}への約束を再検討。" + (
+                "護衛しても襲撃死を防げない。" if kind is Move.GUARD else "判定済みで呪殺の可能性もない。")
+            agreement = None
         if agreement is not None and agreement in targets:
             focus = frozenset({agreement})
             adjustments += (Adjustment(agreement, "agreement", 0,
@@ -593,6 +611,21 @@ def decide(
                          focus=focus, promise=promise)[0][0].target
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
+    if revising.get() and kind is Move.DIVINE and view.day >= 2 and not protocol and agreement is None:
+        # Require at least the same simulated outcomes and no sacrifice
+        # of fox detection. Information is a separate selection rule.
+        prior = ranking[0]
+        tests = revision.experiments(view, belief, viable)
+        if tests:
+            choices = [o for o in ranking if o.target in tests
+                       and o.win >= prior.win and o.draw >= prior.draw and o.team >= prior.team
+                       and belief.probability({o.target: Role.FOX}) >= belief.probability({prior.target: Role.FOX})]
+            best = max(choices, key=lambda o: tests[o.target]["bits"], default=prior)
+            if tests.get(best.target, {}).get("bits", 0.) > tests.get(prior.target, {}).get("bits", 0.) + 1e-9:
+                ranking = (best, *(o for o in ranking if o != best))
+                criterion = "test_story"
+            review["experiment"] = dict(original=prior.target, selected=ranking[0].target,
+                                         alternatives=list(tests.values()))
     memory = None
     if agreement is not None:
         criterion = "agreement"
@@ -611,4 +644,4 @@ def decide(
         memory = remember(view, ranking[0].target, criterion, ranking, avoid, plan)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
-                    belief.lines, board, adjustments, memory, readings, pledged, rows, baseline)
+                    belief.lines, board, adjustments, memory, readings, pledged, rows, baseline, review)

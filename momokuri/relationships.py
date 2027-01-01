@@ -6,7 +6,7 @@ from .claims import records
 from .events import Ballot, DialogueKind as K, Phase, Speech, View
 from .positions import pledge, positions
 from .roles import Role
-from .version import coordinated, audited
+from .version import coordinated, audited, revising
 
 
 @dataclass(frozen=True)
@@ -120,7 +120,15 @@ def _assess(listener, speaker, village, claim, history, checks):
 def _checks(view, belief):
     """Grade reports against independently forced facts, not weighted hunches."""
     result = {}
-    for actor, claims in records(view.events).items():
+    current = records(view.events)
+    retired = {}
+    if revising.get():
+        for e in view.events:
+            if (isinstance(e, Speech) and e.claim and e.claim.is_wolf is not None
+                    and e.claim not in current.get(e.actor, ())):
+                retired.setdefault(e.actor, set()).add(e.claim)
+    for actor in dict.fromkeys((*current, *retired)):
+        claims = current.get(actor, ())
         if actor == view.seat:
             continue
         checks = {}
@@ -134,6 +142,11 @@ def _checks(view, belief):
             note = f"席{c.target}への判定が確定情報と" + ("一致" if matches else "矛盾")
             if not matches or c.night not in checks:
                 checks[c.night] = (1 if matches else -1, note)
+        # A retraction cancels the report, not the historical record.
+        for c in sorted(retired.get(actor, ()), key=lambda c: (c.night, c.target, c.is_wolf)):
+            possible = belief.possible_roles(c.target)
+            if (c.is_wolf and Role.WOLF not in possible) or (not c.is_wolf and possible == {Role.WOLF}):
+                checks[c.night] = (-1, f"撤回・変更前の席{c.target}への判定が確定情報と矛盾")
         result[actor] = tuple((night, sign, note) for night, (sign, note) in checks.items())
     return result
 

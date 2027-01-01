@@ -255,6 +255,23 @@ def _prefer(view, options, belief):
     return max(eligible, key=lambda a: (score(a), merit(a)))
 
 
+def reconsider(view, number, old):
+    """Reopen both orders after a public premise breaks, or abstain."""
+    if len(_turns(view)) >= 5:
+        return None
+    pair = old.target, old.alternative
+    board = _board(public(view))
+    belief = infer(view)
+    candidates = [a for t, other in (pair, pair[::-1]) if t != view.seat
+                  for a in reasons(view, t, other, board, number)
+                  if a.kind != "pressure" and not (
+                      a.kind == "inspect" and a.witness != view.seat
+                      and not belief.story_possible(a.witness))
+                  and not (a.kind == "preserve" and other != view.seat
+                           and not belief.story_possible(other))]
+    return _prefer(view, candidates, belief) if candidates else None
+
+
 def turn(view):
     """One opening plus an independent assessment. Human counterproposals reopen it."""
     turns = _turns(view)

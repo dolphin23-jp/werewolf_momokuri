@@ -3,7 +3,7 @@
 from dataclasses import asdict, replace
 from random import Random
 
-from . import debate, judgment
+from . import debate, judgment, revision
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import judging, debating, coordinated, integrated, research
+from .version import revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -68,6 +68,8 @@ class Session:
         self._plans = []
         self._reviewed_day = None
         self._debate_checked = None
+        self._estimates = {}
+        self._revisions = set()
         self._opening = False
         self._policy = policy.get()
         self._trends = trends.get()
@@ -245,6 +247,30 @@ class Session:
         if address(g, order, opening=True, participant=self.human):
             self._opening = True
             return
+        if revising.get() and g.minutes >= 60:
+            for v in views:
+                if (reason := revision.vote_basis(v, v.seat)):
+                    from .events import Dialogue, DialogueKind
+                    msg = Dialogue(DialogueKind.WITHDRAW)
+                    g._say(v.seat, reason + "。その判定に乗った投票宣言は撤回する。", dialogue=msg)
+                    return
+            if views:
+                seen = set()
+                for n, e in reversed(debate._turns(views[0])):
+                    if e.argument.kind in ("question", "challenge") or e.actor in seen:
+                        continue
+                    seen.add(e.actor)
+                    if e.actor not in order or (g.day, n) in self._revisions:
+                        continue
+                    if reason := revision.invalid(views[0], n):
+                        self._revisions.add((g.day, n))
+                        speaker = self._ai_view(e.actor)
+                        prefix = f"#{n}の前提を見直す。{reason}。"
+                        alternative = debate.reconsider(speaker, n, e.argument)
+                        if alternative:
+                            return g._say(e.actor, prefix + "改めて、" + debate.render(speaker, alternative),
+                                          argument=alternative)
+                        return g.speak(e.actor, prefix + "元の案は保留にする。")
         if not self._reacted and g.minutes >= 120:
             for v in views:
                 comment = reaction(v)
@@ -361,7 +387,16 @@ class Session:
             orders[choice.kind][actor] = target
             if choice.memory:
                 memories[actor] = choice.memory
+            revision_log = {}
+            if choice.review:
+                revision_log = dict(choice.review)
+                snapshot = revision_log.pop("snapshot", None)
+                if snapshot:
+                    if actor in self._estimates:
+                        revision_log["change"] = revision.compare(v, self._estimates[actor], snapshot)
+                    self._estimates[actor] = snapshot
             self._decisions.append({
+                **({"revision": revision_log} if revision_log else {}),
                 "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
                 "target": target, "preferred": choice.target, "samples": choice.samples,
                 **({"memory": asdict(choice.memory)} if choice.memory else {}),

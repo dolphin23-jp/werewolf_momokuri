@@ -25,3 +25,5 @@ coordinated = ContextVar("phase43", default=True)
 debating = ContextVar("phase47", default=False)
 
 judging = ContextVar("phase50", default=False)
+
+revising = ContextVar("phase53", default=False)
