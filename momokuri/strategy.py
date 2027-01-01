@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, replace
 from enum import StrEnum, auto
 from math import sqrt
 from random import Random
@@ -20,7 +20,8 @@ from .outcome import Preference
 from .perspective import Perspective, perspective
 from .positions import targets_by_actor
 from .roles import Role
-from .version import revising, judging, advanced, integrated, legacy, modern
+from .continuation import Reply
+from .version import planning, revising, judging, advanced, integrated, legacy, modern
 from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
@@ -315,6 +316,10 @@ def _priorities(
     return result, tuple(adjustments)
 
 
+class _Branches(list):
+    """Normal deals followed by counterplay on the very same deals."""
+
+
 def _close(
     a: list[Preference | None], b: list[Preference | None], preference: Preference,
     *, errors: float = 1.0,
@@ -330,6 +335,14 @@ def _close(
         return True
     if not wins or not other:
         return False
+    if isinstance(a, _Branches):
+        deals = n // 2
+        if deals <= 1:
+            return False
+        diff = [int(x is preference) - int(y is preference) for x, y in zip(a, b)]
+        squares = sum((x+y)**2 for x, y in zip(diff[:deals], diff[deals:]))
+        gap = abs(wins-other)
+        return gap <= errors * sqrt(max(0, (deals*squares-gap*gap)/(deals-1)))
     changed = sum((x is preference) != (y is preference) for x, y in zip(a, b))
     gap = abs(wins - other)
     return gap <= errors * sqrt(max(0, (n * changed - gap * gap) / (n - 1)))
@@ -584,6 +597,30 @@ def decide(
     rng = Random(f"{seed}:{view.seat}:{view.day}:{view.round}:{kind.value}")
     results = {t: [] for t in targets}
     viable = [t for t in targets if (not focus or t in focus) and (avoid is None or t != avoid)]
+    reply = None
+    if planning.get() and kind is Move.VOTE and view.round == 1:
+        h = belief.horizon
+        reply = Reply.public(view)
+        if role in VILLAGE and not (plan or protocol or certain):
+            for t in targets:
+                row = h.rows[t]
+                # Fox wins already carry their own penalty.
+                value = row.win - (row.danger - risks[t].fox_win)
+                priority[t] += value
+                if abs(value) > 1e-8:
+                    adjustments += (Adjustment(t, "horizon", value,
+                        f"席{t}処刑で村勝ち{row.win:.0%}、村敗北{row.loss:.0%}。"
+                        f"夜にさらに人間一人を失うと追加で{row.overnight:.0%}が村敗北。"),)
+            # A pledge is not worth an immediate certain loss.
+            safe = [t for t in viable if h.rows[t].loss < 1-1e-10]
+            if safe and len(safe) < len(viable):
+                viable = safe
+                focus = frozenset(safe)
+        review["horizon"] = dict(slots=h.slots, tight=h.tight,
+            rows=[dict(target=t, **asdict(h.rows[t])) for t in targets],
+            readers=[i for i, _ in reply.readers])
+    deny = replace(reply, deny=True) if reply and reply.readers else None
+    stress = {t: [] for t in targets}
     # Double the paired sample on close calls. In the endgame fewer
     # actions remain, so spend up to one more doubling on the decision.
     budget = 4 * samples if len(view.alive) <= 5 else 2 * samples
@@ -594,12 +631,29 @@ def decide(
             # Replay the same deal and random stream for each alternative.
             scenario_seed = rng.getrandbits(64)
             for target in targets:
-                outcome = Forecast(view, roles, scenario_seed, suspects, signals).play(view, target)
-                results[target].append(outcome)
+                trial = Forecast(view, roles, scenario_seed, suspects, signals)
+                trial.reply = reply
+                results[target].append(trial.play(view, target))
+                if deny:
+                    alternative = Forecast(view, roles, scenario_seed, suspects, signals)
+                    alternative.reply = deny
+                    stress[target].append(alternative.play(view, target))
         best = max((results[t] for t in viable), key=lambda runs: runs.count(Preference.WIN))
         if len(best) >= budget or not any(_needs_more(best, results[t]) for t in viable):
             break
         batch = len(best)
+    if deny:
+        paired = Random(0)
+        paired.setstate(rng.getstate())
+        original = _rank(results, priority, paired, plan=plan, declared=declared, avoid=avoid,
+                         focus=focus, promise=promise)[0][0].target
+        summary = review["horizon"]
+        summary.update(normal=original, deals=len(results[targets[0]]))
+        for row in summary["rows"]:
+            t = row["target"]
+            row.update(normal=results[t].count(Preference.WIN), denial=stress[t].count(Preference.WIN))
+            # Equal stress-test weight; these are paired branches, not extra deals.
+            results[t] = _Branches(results[t] + stress[t])
     # Isolate only the direct priority effect. Both rankings see exactly
     # the same discussion, legal set, simulations and random tie-break.
     baseline = None

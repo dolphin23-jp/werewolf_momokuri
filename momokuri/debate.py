@@ -9,7 +9,7 @@ from functools import lru_cache
 from math import log2
 
 from . import judgment
-from .version import judging
+from .version import judging, planning
 from .claims import NAMES, records
 from .events import Argument, Ballot, Speech
 from .inference import infer
@@ -31,16 +31,19 @@ class Route:
     reading: float
     scan: float
     fox_risk: float
+    margin: float = 0.
+    danger: float = 0.
+    wolf: float = 0.
 
     @property
     def value(self):
         # Relative priorities, never advertised as win estimates.
-        return self.removal - self.loss + .22*self.reading + .14*self.scan - self.fox_risk
+        return self.removal - self.loss + .22*self.reading + .14*self.scan - self.fox_risk + self.margin
 
 
 def routes(view, belief):
     """Compare legal removals on a shared posterior. Information is conditional
-    on a true claimant surviving and reporting honestly. No prediction of a kill.
+    on a true claimant surviving and reporting honestly.
     """
     stories = records(view.events)
     living = sorted(view.alive)
@@ -68,17 +71,30 @@ def routes(view, belief):
         d = belief.distribution(t)
         # Each medium hypothesis is exclusive in the supported rosters.
         reading = 0.
-        for i in living:
+        for i in (() if planning.get() else living):
             if i == t or role.get(i) is not R.MEDIUM:
                 continue
             p = belief.probability({i: R.MEDIUM})
             if p:
                 reading += weight(i)*entropy(belief.probability({i: R.MEDIUM, t: R.WOLF})/p)
         scan, probe, witness = max((x for x in probes if t not in x[1:]), default=(0., None, None))
+        margin = danger = 0.
+        if planning.get():
+            h = belief.horizon
+            cost = h.rows[t]
+            danger = cost.danger
+            margin = cost.win - danger + risks[t].fox_win
+            readers = [i for i in living if i != t and role.get(i) is R.MEDIUM]
+            reading = sum(h.information(t, i, R.MEDIUM, t) for i in readers)
+            if len(readers) == 1:
+                reading = (reading + h.information(t, readers[0], R.MEDIUM, t, raid=True))/2
+            if witness is not None:
+                scan = (h.information(t, witness, R.SEER, probe) +
+                        h.information(t, witness, R.SEER, probe, raid=True))/2
         loss = sum(d[r] for r in (R.SEER, R.MEDIUM, R.HUNTER, R.MAGICIAN))
         removal = d[R.WOLF] + .65*d[R.FOX] + .35*(d[R.MADMAN]+d[R.SPY])
         result[t] = Route(t, probe if scan else None, witness if scan else None,
-                          removal, .42*loss, reading, scan, risks[t].fox_win)
+                          removal, .42*loss, reading, scan, risks[t].fox_win, margin, danger, d[R.WOLF])
     return result
 
 
@@ -87,8 +103,18 @@ def public(view):
                    participant=None, requested_silence=False)
 
 
-@lru_cache(maxsize=12)
+@lru_cache(maxsize=8)
+def public_margin(view):
+    h = infer(view).horizon
+    return h.tight, tuple(sorted(h.slots))
+
+
 def _board(view):
+    return _public_routes(view, planning.get())
+
+
+@lru_cache(maxsize=12)
+def _public_routes(view, mode):
     return routes(view, infer(view))
 
 
@@ -172,6 +198,8 @@ def reasons(view, t, other, board, ref):
     if board[other].fox_risk > board[t].fox_risk:
         yield Argument("delay", t, other, reply_to=ref)
     yield Argument("pressure", t, other, reply_to=ref)
+    if planning.get() and board[other].danger - board[t].danger > .05:
+        yield Argument("survive", t, other, reply_to=ref)
 
 
 def render(view, a):
@@ -202,6 +230,15 @@ def render(view, a):
         if not detail and t in stories:
             detail = f"席{t}の{NAMES[stories[t][-1].role]}COをどう見る？ "
         return f"{detail}席{other}より席{t}を先に吊る理由は？ 明日何を確かめたい？"
+    if a.kind == "survive":
+        _, slots = public_margin(public(view))
+        count = str(slots[0]) if len(slots) == 1 else f"{slots[0]}〜{slots[-1]}"
+        board = _board(public(view))
+        reason = (f"席{other}を先に吊ると狐勝ちが怖い。" if board[other].fox_risk > board[t].fox_risk+.05
+                  else f"席{other}より席{t}の方が狼を減らせそう。" if board[t].wolf > board[other].wolf
+                  else "狼と人間が同数になる場合と狐が残る場合を考えた。")
+        return (f"夜に人間が一人ずつ減るなら、吊りは今日を含めて目安{count}回。"
+                + reason + f"次の投票までに村が負ける危険を抑えたいから席{t}を推すよ。")
     if a.kind == "pressure":
         if any(sign for _, sign in reports):
             return f"席{t}には{fact}。●を重く見て席{other}より席{t}を先に疑ってる。"
@@ -338,6 +375,7 @@ def statement(view, a):
     if prev.kind == "preserve" and a.kind == "preserve":
         return f"逆に席{a.alternative}が真だったら？ どちらを残すか、他の判定も見て決めたい。席{a.target}を先に考えるよ。"
     objection = {
+        "survive": "吊り数の見積もりは襲撃や護衛でも変わるよ。",
         "verify": "霊能が明日残るとは限らないよ。",
         "inspect": "占いが明日まで生きてる保証はない。",
         "preserve": "騙りまで残す危険もあるよ。",
@@ -381,6 +419,10 @@ def adjustment(view, belief, board=None):
 
 
 def scan_value(belief, a):
+    if planning.get():
+        info = belief.horizon.information
+        return (info(a.target, a.witness, R.SEER, a.probe) +
+                info(a.target, a.witness, R.SEER, a.probe, raid=True))/2
     p = belief.probability({a.witness: R.SEER})
     if not p:
         return 0.

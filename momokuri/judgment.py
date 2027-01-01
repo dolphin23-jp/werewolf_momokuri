@@ -2,7 +2,8 @@
 from dataclasses import dataclass
 
 from . import revision
-from .version import revising
+from .version import revising, planning
+from .continuation import exposure, motives
 from .claims import records
 from .events import Speech
 from .roles import Role as R
@@ -64,6 +65,12 @@ def assess(view, belief, board, number, speech):
     stories = records(view.events)
     interest, intent = interests(speaker, a, stories, belief)
 
+    pair = motives(speaker, a, belief) if planning.get() else None
+    if pair:
+        rescue, bus = pair
+        intent += (f"。席{other}との両狼（仲間を救える）が{rescue:.1%}、"
+                   f"席{t}との両狼（身内切りが可能）が{bus:.1%}。意図の確率ではない")
+
     def result(status, why, delta=0.):
         return Assessment(number, speaker, t, other, status, why, interest or "直接の利害は不明", intent, delta)
 
@@ -124,19 +131,37 @@ def assess(view, belief, board, number, speech):
         gain = right.loss - left.loss
         why = "能力を失う見込みがもう一案より低い"
         weak = "もう一方の能力を失う危険も同等以上にある"
+    elif a.kind == "survive":
+        gain = right.danger - left.danger
+        why = f"次の投票前に村が負ける危険を{right.danger:.0%}から{left.danger:.0%}に抑える想定"
+        weak = "自分の内訳では次の投票までの敗北リスクは下がらない"
     elif a.kind == "delay":
         gain = right.fox_risk - left.fox_risk
         why = "直後の狐勝ちの危険を下げられる"
         weak = "この順番で狐勝ちの危険は下がらない"
     else:
         return result("保留", "比較に使える根拠がない")
+    if planning.get() and a.kind in ("verify", "inspect"):
+        h = belief.horizon
+        risk, alt = h.rows[t], h.rows[other]
+        if risk.danger > alt.danger + 1e-8 and risk.win <= alt.win + 1e-8:
+            return result("反対", f"夜に人間が一人減る想定で、村が次の投票前に負ける内訳は"
+                          f"席{t}で{risk.danger:.0%}、席{other}で{alt.danger:.0%}。検証より生存を優先")
+        if gain <= 1e-8 and (left.reading if a.kind == "verify" else scan_value(belief, a)) <= 1e-8:
+            return result("保留", "通常の襲撃後に判定を次の吊りに使える見込みが乏しい")
+        exposed = exposure(view, a)
+        if len(exposed) == 1:
+            why += f"。ただし席{exposed[0]}襲撃で判定を失う恐れがある"
     if gain <= 1e-8:
         return result("保留", weak)
     if left.value + extra_value < right.value - 1e-8:
         return result("反対", why + "が、処刑の損失まで比べると別案が優位")
     # Scrutinize interested advocacy when the premise rests on a claim.
     # Never discount a verifiable terminal risk because of its messenger.
-    interested = interest is not None and a.kind != "delay"
+    interested = interest is not None and a.kind not in ("delay", "survive")
+    if (pair and a.kind in ("preserve", "verify", "inspect")
+            and rescue > bus and gain < rescue-bus and left.value-right.value < WEAK_CASE):
+        return result("保留", "仲間を残す誘導とも整合する。発言から独立した優位がない")
     if interested and gain < WEAK_CASE:
         return result("保留", "利害が重なり、独立に確認できる利点が小さい")
     if left.value < right.value:
@@ -166,6 +191,16 @@ def challenge(view, speech):
     stories = records(view.events)
     if a.kind == "inspect" and other not in (a.witness, a.probe):
         return f"席{a.witness}が席{a.probe}を占うのはどちらを吊ってもできるよ。席{t}を先にする理由は？"
+    if planning.get() and a.kind in ("verify", "inspect"):
+        from .debate import public, public_margin
+        tight, _ = public_margin(public(view))
+        if tight >= .5:
+            return (f"今夜一人減ると、狼以外を吊る余裕がないかもしれない。"
+                    f"席{other}より席{t}が狼だと思う根拠は？")
+        readers = exposure(view, a)
+        if len(readers) == 1:
+            return (f"席{readers[0]}が今夜噛まれたら判定は聞けないよ。"
+                    f"それでも席{other}より席{t}を先に吊る理由は？")
     if a.kind == "pressure" and speech.actor == other:
         return f"席{other}自身が吊りを逃れられる案だよね。席{t}のどの発言を疑ったの？"
     if a.kind == "pressure" and any(c.target == other and c.is_wolf is False for c in stories.get(speech.actor, ())):
@@ -183,6 +218,8 @@ def speech_merit(view, a, private, audience):
     """
     t, other = a.target, a.alternative
     left, right = audience[t], audience[other]
+    if a.kind == "survive":
+        return max(0., right.danger-left.danger)
     if a.kind == "inspect":
         if other not in (a.witness, a.probe):
             return 0.

@@ -120,6 +120,11 @@ class Belief:
     def story_and_wolf(self, actor: int, target: int) -> float:
         return self._mass(dict(self._support).get(actor, 0) & self._index.mask(target, Role.WOLF))
 
+    @cached_property
+    def horizon(self):
+        from .continuation import Horizon
+        return Horizon(self)
+
     def execution_risks(self) -> dict[int, ExecutionRisk]:
         """Evaluate each hypothetical execution on the same weighted rosters.
 

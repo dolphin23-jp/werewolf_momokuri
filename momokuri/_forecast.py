@@ -107,6 +107,8 @@ class Forecast:
         self, view: View, roles: tuple[Role, ...], seed: int,
         suspects: Suspects = Suspects(), signals: Signals = Signals(),
     ) -> None:
+        self.reply = None
+        self.scenario_seed = seed
         self.suspects = suspects
         self.signals = signals
         self.advanced = advanced.get()
@@ -278,6 +280,13 @@ class Forecast:
             # A player with few votes is harder to remove during the day.
             a, b = _pick(rng, targets), _pick(rng, targets)
             attack = a if self.pressure[a] <= self.pressure[b] else b
+            if self.reply and self.reply.deny and self.day == self.start_day:
+                eligible = self.alive - wolves
+                if self.known_fox:
+                    eligible -= {0}
+                victim = self.reply.raid(self.executed, eligible, Random(self.scenario_seed ^ 0xDA7A))
+                if victim is not None:
+                    attack = victim
 
         guards, divinations = {}, {}
         depart, revive = False, None
@@ -375,6 +384,8 @@ class Forecast:
         if self.advanced:
             self.last_guard = {} if missing else dict(report.guards)
             self._disclose(report.divinations)
+            if self.reply and self.day == self.start_day and self.executed is not None:
+                self.new_black.update(self.reply.disputed(self.executed, self.alive, self.roles, rng))
         self.day += 1
 
     def _disclose(self, readings):
