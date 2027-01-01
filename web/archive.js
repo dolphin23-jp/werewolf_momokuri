@@ -9,7 +9,7 @@ function loadSlots(){
   try{
    const saved=JSON.parse(localStorage.getItem(storagePrefix+slot));
    const data=saved?.record;
-   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
+   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
     &&Array.isArray(data.actions)&&Number.isFinite(saved.at)?saved:null;
   }catch{slots[slot]=null;storageWarning=true}
  }

@@ -19,6 +19,7 @@ from .rebuttal import can_endorse, speeches
 from .roles import Role
 from .version import advanced, modern
 from ._rally import accepted_request, rally
+from ._counterplay import counter_cover
 from ._council import active, council
 from .discovery import TOWN
 from .ballot import comparison, declarations, shortlist
@@ -196,6 +197,8 @@ def propose_claim(view: View, *, seed: int = 0) -> Claim | None:
         cover = history[-1].role if history else _cover(
             view, role, seed, seat in pressure, others[Role.SEER],
         )
+        if disclose and role is Role.WOLF:
+            cover = counter_cover(view, seed) or cover
         if disclose and not cover:
             # Keep an agreed seer bluff, otherwise choose a cover independently.
             cover = Random(f"cover-pool:{seed}:{seat}").choice(

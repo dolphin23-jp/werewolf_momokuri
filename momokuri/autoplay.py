@@ -123,7 +123,7 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
         backup = f" 次点は席{picks[1]}。" if len(picks) == 2 else ""
         line = f"席{picks[0]}を噛みたい。{backup}"
         if advanced.get():
-            reasons = [a.reason for a in proposal.adjustments if a.target == picks[0] and a.code == "hunt"]
+            reasons = [a.reason for a in proposal.adjustments if a.target == picks[0] and a.code in ("hunt", "counter_raid")]
             line += "".join(reasons)
             if actor != leader and joint is not None:
                 line += f" 2人の候補を比べて席{joint}に決めよう。"

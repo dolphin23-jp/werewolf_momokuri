@@ -9,17 +9,18 @@ from pathlib import Path
 
 from examples.playtest import run
 from momokuri import Game, Role
+from momokuri._policy import CHAMPION, policy
 from momokuri._council import _worlds
 from momokuri.claims import records
 from momokuri.discovery import opening_search
 from momokuri.events import Ballot, Claim, Dawn, Phase, Speech
-from momokuri.record import FORMAT, PHASE29
+from momokuri.record import PHASE30, PHASE29
 
 
 # Fixed before comparing results. Keep first-night curses in the audit trail.
 SEEDS = (7203, 7207, 7218, 7230, 7233, 7238, 7261, 9006, 9008, 9018, 9030, 9039,
          9044, 9049, 9054, 9057, 9079, 9085, 9092, 9127, 9133, 9146, 9147)
-VERSIONS = (("old", PHASE29), ("new", FORMAT))
+VERSIONS = (("old", PHASE29), ("new", PHASE30))
 
 
 def read(folder, seed, version):
@@ -53,7 +54,11 @@ def audit(state):
         elif e["type"] == "ballot":
             before = replace(public, day=e["day"], phase=Phase.VOTING,
                              alive=alive, events=tuple(events))
-            worlds = _worlds(before)
+            token = policy.set(None if state["record"]["format"] == PHASE30 else CHAMPION)
+            try:
+                worlds = _worlds(before)
+            finally:
+                policy.reset(token)
             if not worlds and not set(range(1, 10)) <= records(events).keys():
                 withheld += 1
             elif tuple(map(Role, state["roles"])) not in worlds:
@@ -123,8 +128,8 @@ def trial(folder, workers):
 def stress(folder, workers):
     # This filter selects scenarios for testing only. The policy sees a public dawn.
     seeds = [s for s in range(10001, 10401) if Game("F", seed=s).roles[0] == Role.FOX]
-    generate(folder, workers, (("stress", FORMAT),), seeds)
-    rows = [observe(read(folder / "stress", seed, FORMAT), seed) for seed in seeds]
+    generate(folder, workers, (("stress", PHASE30),), seeds)
+    rows = [observe(read(folder / "stress", seed, PHASE30), seed) for seed in seeds]
     eligible = [r for r in rows if r["eligible"]]
     return dict(eligible=len(eligible), excluded=len(rows)-len(eligible),
                 wins=Counter(r["new"] for r in eligible), matches=rows)

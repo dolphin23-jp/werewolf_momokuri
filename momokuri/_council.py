@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import combinations, product
 
+from ._finish import finish
+from ._policy import policy, Village
 from ._testimony import testimony
 from .claims import records
 from .discovery import TOWN, opening_search
@@ -39,11 +41,14 @@ def invitation():
 class Council:
     pairs: int
     cleared: tuple[int, ...]
-    target: int
+    target: int | None
     testers: tuple[int, ...]
     seers: tuple[int, ...]
     guards: tuple[tuple[int, int], ...]
     reason: str
+    scan: tuple[int, int] | None = None
+    depth: int = 0
+    branches: int = 0
 
     def message(self):
         def seats(group):
@@ -51,11 +56,15 @@ class Council:
         text = f"村側が申告と指示を守れば、狼の組は{self.pairs}通り。"
         if self.cleared:
             text += seats(self.cleared) + "は村側。"
-        text += self.reason + f"席{self.target}を吊る案だよ。"
+        text += self.reason
+        if self.target is not None:
+            text += f"席{self.target}を吊る案だよ。"
         if self.testers:
             text += seats(self.testers) + "だけ席0を占って。"
             if len(self.seers) > 1:
                 text += "ほかの占い候補は別の人を。"
+        if self.scan:
+            text += f"席{self.scan[0]}は席{self.scan[1]}を占って。"
         if self.guards:
             text += "護衛案は" + "、".join(f"席{i}→席{t}" for i, t in self.guards) + "。"
         return text
@@ -94,7 +103,7 @@ def _worlds(public):
         if event.day > 2:
             dusk = replace(public, day=event.day-1, phase=Phase.NIGHT, alive=alive,
                            events=public.events[:pos])
-            previous = _plan(dusk)
+            previous = _plan(dusk, policy.get())
             if previous:
                 missing = set(event.missing)
                 def consistent(w):
@@ -149,7 +158,7 @@ def _guard(worlds, alive):
     return tuple(zip(hunters, max(product(*choices), key=value)))
 
 
-def _vote(worlds, alive):
+def _vote(worlds, alive, weights=Village()):
     """Favor removing infiltrators while preserving power roles and the fox test."""
     n = len(worlds)
     counts = {i: Counter(w[i] for w in worlds) for i in alive}
@@ -165,8 +174,8 @@ def _vote(worlds, alive):
         if i == 0:
             can_test = sum(w.index(R.SEER) in alive for w in worlds)
             return n - can_test
-        return (3*c[R.WOLF] + c[R.MADMAN] + c[R.SPY] - c[R.HUNTER]
-                - 2*c[R.SEER] - 6*danger)
+        return (weights.wolf*c[R.WOLF] + weights.helper*(c[R.MADMAN] + c[R.SPY])
+                - weights.hunter*c[R.HUNTER] - weights.seer*c[R.SEER] - 6*danger)
     target = max(sorted(alive - set(cleared)), key=value)
     if target == 0:
         reason = "狐を残す危険を避けたい。"
@@ -175,33 +184,44 @@ def _vote(worlds, alive):
     return target, cleared, reason
 
 
-def council(view):
-    if not active(view):
-        return None
+def public_view(view):
     # Votes are already public when a night starts. A sealed vote and
     # non-claim dialogue cannot enter this cache key.
     events = tuple(e for e in view.events if isinstance(e, (Dawn, Ballot))
                    or isinstance(e, Speech) and e.claim)
-    public = replace(view, events=events, seat=None, known_roles=(), private=(),
-                     own_vote=None, vote_memory=(), requested_silence=False,
-                     minutes=0, round=0)
-    return _plan(public)
+    return replace(view, events=events, seat=None, known_roles=(), private=(),
+                   own_vote=None, vote_memory=(), requested_silence=False,
+                   minutes=0, round=0)
+
+
+def council(view):
+    return _plan(public_view(view), policy.get()) if active(view) else None
 
 
 @lru_cache(maxsize=32)
-def _plan(public):
+def _plan(public, mode):
     worlds = _worlds(public)
     if not worlds:
         return None
     alive = public.alive
-    target, cleared, reason = _vote(worlds, alive)
+    target, cleared, reason = _vote(worlds, alive, mode.village if mode else Village())
+    night = public.phase is Phase.NIGHT
+    line = finish(worlds, alive, night=night) if mode else None
+    if line and not night:
+        target = line.target
+        reason = f"村側が票を合わせれば、どの襲撃でも投票{line.ballots}回以内に勝てる。"
+    elif line:
+        target = None
+        reason = "今夜の護衛と占いから詰みを狙おう。"
     # During discussion, plan for the proposed execution. At dusk recompute
     # from the actual ballot, never give a dead seat an order.
     dusk = alive if public.phase is Phase.NIGHT else alive - {target}
     testers, seers = _test(worlds, dusk)
-    guards = _guard(worlds, dusk)
+    guards = line.guards if line else _guard(worlds, dusk)
     pairs = len({tuple(i for i, r in enumerate(w) if r is R.WOLF) for w in worlds})
-    return Council(pairs, cleared, target, testers, seers, guards, reason)
+    return Council(pairs, cleared, target, testers, seers, guards, reason,
+                   line.scan if line else None, line.ballots if line else 0,
+                   line.branches if line else 0)
 
 
 def address(game, order, *, opening, participant=None):

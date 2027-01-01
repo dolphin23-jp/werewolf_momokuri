@@ -1,0 +1,545 @@
+{
+  "seed": 33001,
+  "initial": {
+    "village": {
+      "wolf": 3,
+      "helper": 1,
+      "hunter": 1,
+      "seer": 2
+    },
+    "pack": {
+      "ambiguity": 1,
+      "disrupt": 3,
+      "oracle": 4,
+      "hunter": 3
+    }
+  },
+  "champion": {
+    "village": {
+      "wolf": 1,
+      "helper": 3,
+      "hunter": 4,
+      "seer": 5
+    },
+    "pack": {
+      "ambiguity": 1,
+      "disrupt": 3,
+      "oracle": 4,
+      "hunter": 3
+    }
+  },
+  "history": [
+    {
+      "seeds": [
+        33014,
+        33037,
+        33078,
+        33100,
+        33106,
+        33108,
+        33109,
+        33111,
+        33121,
+        33122,
+        33131,
+        33135,
+        33137,
+        33139,
+        33143,
+        33147,
+        33186,
+        33203,
+        33206,
+        33208,
+        33223,
+        33241,
+        33246,
+        33250
+      ],
+      "games": 216,
+      "selected": {
+        "village": {
+          "wolf": 3,
+          "helper": 3,
+          "hunter": 1,
+          "seer": 5
+        },
+        "pack": {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        }
+      },
+      "villages": [
+        {
+          "wolf": 3,
+          "helper": 1,
+          "hunter": 1,
+          "seer": 2
+        },
+        {
+          "wolf": 3,
+          "helper": 3,
+          "hunter": 1,
+          "seer": 5
+        },
+        {
+          "wolf": 3,
+          "helper": 1,
+          "hunter": 1,
+          "seer": 3
+        }
+      ],
+      "packs": [
+        {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        },
+        {
+          "ambiguity": 10,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 7
+        },
+        {
+          "ambiguity": 1,
+          "disrupt": 10,
+          "oracle": 9,
+          "hunter": 3
+        }
+      ],
+      "matrix": [
+        [
+          {
+            "village": 18,
+            "draw": 1,
+            "wolves": 5
+          },
+          {
+            "village": 18,
+            "draw": 2,
+            "wolves": 4
+          },
+          {
+            "village": 24
+          }
+        ],
+        [
+          {
+            "village": 19,
+            "wolves": 5
+          },
+          {
+            "village": 20,
+            "wolves": 4
+          },
+          {
+            "village": 24
+          }
+        ],
+        [
+          {
+            "village": 18,
+            "draw": 1,
+            "wolves": 5
+          },
+          {
+            "village": 18,
+            "draw": 2,
+            "wolves": 4
+          },
+          {
+            "village": 24
+          }
+        ]
+      ]
+    },
+    {
+      "seeds": [
+        33255,
+        33284,
+        33287,
+        33290,
+        33301,
+        33303,
+        33304,
+        33306,
+        33328,
+        33332,
+        33341,
+        33342,
+        33343,
+        33347,
+        33364,
+        33370,
+        33376,
+        33382,
+        33395,
+        33405,
+        33433,
+        33435,
+        33442,
+        33445
+      ],
+      "games": 216,
+      "selected": {
+        "village": {
+          "wolf": 1,
+          "helper": 3,
+          "hunter": 4,
+          "seer": 5
+        },
+        "pack": {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        }
+      },
+      "villages": [
+        {
+          "wolf": 3,
+          "helper": 3,
+          "hunter": 1,
+          "seer": 5
+        },
+        {
+          "wolf": 1,
+          "helper": 3,
+          "hunter": 4,
+          "seer": 5
+        },
+        {
+          "wolf": 7,
+          "helper": 3,
+          "hunter": 6,
+          "seer": 5
+        }
+      ],
+      "packs": [
+        {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        },
+        {
+          "ambiguity": 6,
+          "disrupt": 3,
+          "oracle": 8,
+          "hunter": 3
+        },
+        {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 8,
+          "hunter": 3
+        }
+      ],
+      "matrix": [
+        [
+          {
+            "village": 18,
+            "wolves": 6
+          },
+          {
+            "village": 21,
+            "wolves": 3
+          },
+          {
+            "village": 21,
+            "wolves": 3
+          }
+        ],
+        [
+          {
+            "village": 20,
+            "wolves": 4
+          },
+          {
+            "village": 21,
+            "wolves": 3
+          },
+          {
+            "village": 21,
+            "wolves": 3
+          }
+        ],
+        [
+          {
+            "village": 18,
+            "wolves": 6
+          },
+          {
+            "village": 19,
+            "wolves": 5
+          },
+          {
+            "village": 19,
+            "wolves": 5
+          }
+        ]
+      ]
+    },
+    {
+      "seeds": [
+        33459,
+        33474,
+        33497,
+        33506,
+        33511,
+        33520,
+        33521,
+        33523,
+        33527,
+        33531,
+        33539,
+        33548,
+        33551,
+        33557,
+        33561,
+        33565,
+        33581,
+        33595,
+        33598,
+        33599,
+        33600,
+        33603,
+        33613,
+        33630
+      ],
+      "games": 216,
+      "selected": {
+        "village": {
+          "wolf": 1,
+          "helper": 3,
+          "hunter": 4,
+          "seer": 5
+        },
+        "pack": {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        }
+      },
+      "villages": [
+        {
+          "wolf": 1,
+          "helper": 3,
+          "hunter": 4,
+          "seer": 5
+        },
+        {
+          "wolf": 1,
+          "helper": 3,
+          "hunter": 10,
+          "seer": 10
+        },
+        {
+          "wolf": 1,
+          "helper": 5,
+          "hunter": 4,
+          "seer": 5
+        }
+      ],
+      "packs": [
+        {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 4,
+          "hunter": 3
+        },
+        {
+          "ambiguity": 1,
+          "disrupt": 3,
+          "oracle": 2,
+          "hunter": 10
+        },
+        {
+          "ambiguity": 8,
+          "disrupt": 8,
+          "oracle": 4,
+          "hunter": 3
+        }
+      ],
+      "matrix": [
+        [
+          {
+            "village": 16,
+            "draw": 3,
+            "wolves": 5
+          },
+          {
+            "village": 19,
+            "draw": 2,
+            "wolves": 3
+          },
+          {
+            "village": 16,
+            "draw": 3,
+            "wolves": 5
+          }
+        ],
+        [
+          {
+            "village": 16,
+            "draw": 3,
+            "wolves": 5
+          },
+          {
+            "village": 19,
+            "draw": 2,
+            "wolves": 3
+          },
+          {
+            "village": 16,
+            "draw": 3,
+            "wolves": 5
+          }
+        ],
+        [
+          {
+            "village": 15,
+            "draw": 4,
+            "wolves": 5
+          },
+          {
+            "village": 18,
+            "draw": 3,
+            "wolves": 3
+          },
+          {
+            "village": 15,
+            "draw": 4,
+            "wolves": 5
+          }
+        ]
+      ]
+    }
+  ],
+  "validation": {
+    "seeds": [
+      33649,
+      33655,
+      33663,
+      33666,
+      33672,
+      33680,
+      33688,
+      33692,
+      33700,
+      33708,
+      33712,
+      33718,
+      33720,
+      33725,
+      33733,
+      33737,
+      33753,
+      33755,
+      33756,
+      33763,
+      33764,
+      33770,
+      33781,
+      33801,
+      33808,
+      33811,
+      33813,
+      33839,
+      33843,
+      33847,
+      33848,
+      33861,
+      33870,
+      33872,
+      33896,
+      33899,
+      33900,
+      33902,
+      33911,
+      33912,
+      33914,
+      33920,
+      33932,
+      33937,
+      33951,
+      33957,
+      33960,
+      33963
+    ],
+    "games": 192,
+    "selected": {
+      "village": {
+        "wolf": 1,
+        "helper": 3,
+        "hunter": 4,
+        "seer": 5
+      },
+      "pack": {
+        "ambiguity": 1,
+        "disrupt": 3,
+        "oracle": 4,
+        "hunter": 3
+      }
+    },
+    "villages": [
+      {
+        "wolf": 3,
+        "helper": 1,
+        "hunter": 1,
+        "seer": 2
+      },
+      {
+        "wolf": 1,
+        "helper": 3,
+        "hunter": 4,
+        "seer": 5
+      }
+    ],
+    "packs": [
+      {
+        "ambiguity": 1,
+        "disrupt": 3,
+        "oracle": 4,
+        "hunter": 3
+      },
+      {
+        "ambiguity": 1,
+        "disrupt": 3,
+        "oracle": 4,
+        "hunter": 3
+      }
+    ],
+    "matrix": [
+      [
+        {
+          "draw": 8,
+          "village": 32,
+          "wolves": 8
+        },
+        {
+          "draw": 8,
+          "village": 32,
+          "wolves": 8
+        }
+      ],
+      [
+        {
+          "village": 35,
+          "wolves": 8,
+          "draw": 5
+        },
+        {
+          "village": 35,
+          "wolves": 8,
+          "draw": 5
+        }
+      ]
+    ]
+  }
+}

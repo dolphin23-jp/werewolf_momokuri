@@ -4,7 +4,8 @@ from dataclasses import asdict, replace
 from random import Random
 
 from .autoplay import _attack
-from ._council import address
+from ._council import address, council
+from ._policy import policy
 from .discovery import opening_search
 from .claims import active_claims
 from .dialogue import converse, pending, propose_dialogue, requested_target
@@ -57,6 +58,8 @@ class Session:
         self._decisions = []
         self._plans = []
         self._opening = False
+        self._policy = policy.get()
+        self._lines = []
         self._prepare_night()
 
     def _need(self):
@@ -84,6 +87,8 @@ class Session:
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
             if self._opening:
+                if self._policy:
+                    review["endgame"] = {"policy": asdict(self._policy), "lines": list(self._lines)}
                 review["search"] = [
                     dict(label=p.label, pairs=p.worst_pairs, cleared=p.guaranteed_clear,
                          responses=len(p.responses)) for p in opening_search()
@@ -252,6 +257,10 @@ class Session:
     def _orders(self):
         """Collect votes or orders from independent seat views before any commit."""
         g = self.game
+        if self._opening and self._policy and g.phase is Phase.VOTING and g.round == 1:
+            plan = council(replace(g.view(), participant=self.human))
+            if plan:
+                self._lines.append(dict(day=g.day, **asdict(plan)))
         orders = {move: {} for move in Move}
         attacks = {}
         memories = {}

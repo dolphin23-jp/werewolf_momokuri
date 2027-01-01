@@ -21,6 +21,7 @@ from .roles import Role
 from .version import advanced, legacy, modern
 from ._rally import accepted_request, rally
 from ._hunt import hunt
+from ._counterplay import raid
 from ._council import council
 from .discovery import TOWN
 from .ballot import declarations, definite, firm, remember, VILLAGE
@@ -499,6 +500,12 @@ def decide(
             focus = frozenset({None})
             adjustments += (Adjustment(None, "stay", 0,
                 "今夜の離脱と襲撃だけでは狼勝ちに届かない。明日の投票に参加し、次の夜に再判断する。"),)
+    attack = raid(view) if kind is Move.ATTACK else None
+    if attack:
+        victim, covered, total, candidates = attack
+        focus = frozenset({victim})
+        adjustments += (Adjustment(victim, "counter_raid", 0,
+            f"護衛指定から襲撃先を{candidates}人比較。席{victim}が守られる内訳は{total}通り中{covered}通り。"),)
     protocol = None
     if role in TOWN and (joint := council(view)):
         if kind is Move.VOTE and view.round == 1 and joint.target in targets:
@@ -507,6 +514,8 @@ def decide(
             certain = frozenset()
         elif kind is Move.GUARD and (guard := dict(joint.guards).get(view.seat)) in targets:
             protocol = frozenset({guard})
+        elif kind is Move.DIVINE and joint.scan and joint.scan[0] == view.seat:
+            protocol = frozenset({joint.scan[1]})
         elif kind is Move.DIVINE and 0 in targets and joint.testers:
             protocol = frozenset({0}) if view.seat in joint.testers else frozenset(targets) - {0}
         if protocol:
@@ -538,6 +547,8 @@ def decide(
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
     memory = None
+    if attack:
+        criterion = "counter_raid"
     if protocol:
         criterion = "council"
         adjustments += (Adjustment(ranking[0].target, "council", 0, joint.message()),)
