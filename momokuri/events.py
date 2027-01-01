@@ -199,6 +199,18 @@ class Action:
 
 
 @dataclass(frozen=True)
+class VoteMemory:
+    """One seat's private review and a separately composed public account."""
+    day: int
+    round: int
+    target: int
+    proposal: int | None
+    private_reason: str
+    account: str
+    cover: bool
+
+
+@dataclass(frozen=True)
 class View:
     variant: str
     day: int
@@ -214,3 +226,4 @@ class View:
     requested_silence: bool
     outcome: Outcome | None
     rules: Rules = Rules()  # Public configuration only, never the role request.
+    vote_memory: tuple[VoteMemory, ...] = ()

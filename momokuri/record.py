@@ -8,9 +8,10 @@ from .claims import active_claims
 from .events import Phase
 from .session import Session, _event, public_log
 
-from .version import legacy
+from .version import legacy, modern
 
-FORMAT = "momokuri-15.1"
+FORMAT = "momokuri-21.1"
+PREVIOUS = "momokuri-15.1"
 OLD = "momokuri-11.1"
 _FIELDS = {
     "step": (), "end_day": (), "night": ("target",), "vote": ("target",),
@@ -78,11 +79,13 @@ class Record:
         self._mark()
 
     def _run(self, function, *args, **kwargs):
+        current = modern.set(self.version == FORMAT)
         token = legacy.set(self.version == OLD)
         try:
             return function(*args, **kwargs)
         finally:
             legacy.reset(token)
+            modern.reset(current)
 
     def _mark(self):
         g = self.session.game
@@ -124,7 +127,7 @@ class Record:
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, OLD):
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PREVIOUS, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)

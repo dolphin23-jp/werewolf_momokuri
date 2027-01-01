@@ -54,7 +54,7 @@ def perspective(view: View) -> Perspective:
     """Use a pre-reveal snapshot. Strip private fields before even forming the cache key."""
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
-    return _estimate(replace(view, seat=None, known_roles=(), private=(), own_vote=None,
+    return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                              requested_silence=False, minutes=0))
 
 

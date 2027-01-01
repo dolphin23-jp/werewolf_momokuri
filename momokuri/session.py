@@ -192,7 +192,7 @@ class Session:
         for v in views:
             reply = propose_rebuttal(v)
             if reply is not None:
-                return g.rebut(v.seat, reply)
+                return g.rebut(v.seat, reply, recall=True)
         for v in views:
             plan = propose_plan(v)
             if plan is None:
@@ -237,6 +237,7 @@ class Session:
         g = self.game
         orders = {move: {} for move in Move}
         attacks = {}
+        memories = {}
         for actor in sorted(g.alive - {self.human}):
             v = g.view(actor)
             choice = self._partner.get(actor) or self._choice(v)
@@ -250,18 +251,21 @@ class Session:
                 if agreed is not None and any(o.target == agreed for o in choice.ranking):
                     target = agreed
             orders[choice.kind][actor] = target
+            if choice.memory:
+                memories[actor] = choice.memory
             self._decisions.append({
                 "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
                 "target": target, "preferred": choice.target, "samples": choice.samples,
+                **({"memory": asdict(choice.memory)} if choice.memory else {}),
                 "criterion": choice.criterion, "ranking": [asdict(o) for o in choice.ranking],
                 "perspective": choice.perspective.summary(actor) if choice.perspective else None,
                 "adjustments": [asdict(a) for a in choice.adjustments if a.target == target],
             })
-        return orders, attacks
+        return orders, attacks, memories
 
     def _night(self, target):
         g = self.game
-        orders, attacks = self._orders()
+        orders, attacks, _ = self._orders()
         need, _ = self._need()
         if need is not None:
             orders[need][self.human] = target
@@ -276,8 +280,8 @@ class Session:
         self._partner.clear()
 
     def _ballot(self):
-        orders, _ = self._orders()
+        orders, _, memories = self._orders()
         for actor, target in orders[Move.VOTE].items():
-            self.game.vote(actor, target)
+            self.game.vote(actor, target, memory=memories.get(actor))
         if self.game.phase is Phase.NIGHT:
             self._prepare_night()

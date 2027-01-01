@@ -17,6 +17,8 @@ from .intents import IntentKind, describe_intent
 from .memory import preface, recall
 from .rebuttal import can_endorse, speeches
 from .roles import Role
+from .version import modern
+from .ballot import comparison, shortlist
 from .votes import describe, pivotal, vote_reasons
 
 
@@ -360,6 +362,12 @@ def propose_plan(view: View) -> Plan | None:
     previous = next((e.nomination for e in reversed(view.events) if isinstance(e, Speech)
                      and e.actor == view.seat and e.nomination is not None), None)
     plan = _choose(view, nominations, previous)
+    if modern.get() and plan is None and len(view.alive) == 3:
+        target = shortlist(view, infer(view))
+        if target is not None:
+            other = next(iter(view.alive - {view.seat, target}))
+            history = comparison(view, target) + comparison(view, other)
+            plan = Plan(target, history + f"席{other}より席{target}を疑ってる。席{target}の意見を聞きたい。")
     if plan is None:
         return None
     lead = preface(view, plan.target, plan.trust)

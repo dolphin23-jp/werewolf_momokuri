@@ -42,7 +42,7 @@ class Signals:
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
-        public = replace(view, seat=None, known_roles=(), private=(), own_vote=None,
+        public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
         return cls._public(public)
 

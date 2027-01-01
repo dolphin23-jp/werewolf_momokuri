@@ -7,7 +7,8 @@ from ._exchange import (
 )
 from ._japanese import parse_dialogue
 from .claims import active_claims, black_reports, records
-from .version import legacy
+from .version import legacy, modern
+from .ballot import shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
 from .inference import infer
@@ -40,6 +41,8 @@ def _reason(view, actor, target):
             if subject == target and sign > 0 and i != actor]
     if wary:
         return f"席{wary[-1]}も席{target}を気にしてたよね。本人の話も聞いてみたい。"
+    if modern.get():
+        return rationale(view, target)
     return f"まだ決め手はないよ。席{target}の考えをもう少し聞きたいな。"
 
 
@@ -96,6 +99,9 @@ def _render(view, msg):
                     return lead + _ballot_answer(view, source.dialogue.target), None
                 if request is K.OPINION:
                     return lead + f"席{source.dialogue.target}については判断を保留したい。", None
+                if modern.get() and request is K.ASK and not any(
+                        e.claim or e.nomination is not None for e in speeches(view.events, view.day)):
+                    return lead + "今はまだ横並びだよ。まず占いの報告を聞いて、判定が割れるか確かめたい。", None
                 return lead + "まだ一人に絞れないな。占いの報告とみんなの意見を聞いて決めたい。", None
             if target not in view.alive or target == actor:
                 raise ValueError("疑う相手はほかの生存者を選んでください。")
@@ -205,7 +211,7 @@ def _opinion(view, target, choices):
                 if c.role is Role.SEER and c.target == target}
     if len(reported) == 1:
         return K.SUSPECT if True in reported else K.SUPPORT
-    public = replace(view, seat=None, private=(), known_roles=(), own_vote=None, requested_silence=False)
+    public = replace(view, seat=None, private=(), vote_memory=(), known_roles=(), own_vote=None, requested_silence=False)
     risk = infer(public).hostility(target)
     if not legacy.get():
         # A bluff or trap can be tested without making a new voting commitment.
@@ -248,6 +254,8 @@ def _respond(view, number, speech, choices):
             plan = propose_plan(view)
             if plan is not None:
                 candidate = plan.target
+        if candidate is None and modern.get() and msg.kind is K.ASK:
+            candidate = shortlist(view, infer(view))
         if candidate is None and msg.kind is K.WHY:
             return reply(number, speech, K.REFUSE)
         return reply(number, speech, K.ANSWER, candidate)
@@ -433,6 +441,14 @@ def _ballot_answer(view, subject):
     history = speeches(view.events, day)
     announced = next((e.nomination for e in reversed(history)
                       if e.actor == actor and e.nomination is not None), None)
+    note = next((m for m in reversed(view.vote_memory)
+                 if m.day == day and m.target == target), None)
+    if note:
+        if note.proposal is not None and target != note.proposal:
+            lead += f"提案した席{note.proposal}から変えたよ。"
+        if len(votes) > 1:
+            lead += f"第{note.round}回は、"
+        return lead + note.account
     if target == announced:
         return lead + "議論で挙げた候補に投票したんだ。"
     if announced is not None:

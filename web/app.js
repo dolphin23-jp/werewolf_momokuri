@@ -272,6 +272,8 @@ function thoughts(){
   const q=d.perspective;
   return `<div class="history"><b>${d.day}日目 ${d.round&&d.kind==='vote'?'第'+d.round+'回':''}${d.kind==='attack'?'襲撃案':actions[d.kind]}　→ ${names[d.target]??'見送り'}</b>
   ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
+  ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
+  <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
   ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
   <details><summary>候補別の個人勝率（各${d.samples}試行）</summary>
   ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${percent(o.win)}</div>`).join('')}</details>
@@ -296,7 +298,8 @@ function controls(){
  if(s.phase==='day'&&me){
    tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼'+(s.unanswered.length?' '+s.unanswered.length:''),s.unanswered.length?'primary':'light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
    btn('vote',s.own_vote==null?'投票':'投票済','light',s.own_vote==null?'':'disabled')}</div>
-   <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>`;
+   <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>
+   <small id="interpret" role="status" hidden></small>`;
  }
  if(s.phase==='night'&&me&&s.roles[s.human]==='wolf')tools+=btn('whisper','仲間と相談する','light wide');
  if(s.need)return tools+btn('action',s.need==='depart'?'任務の判断をする':actions[s.need]+'先を選ぶ','primary wide');
@@ -342,7 +345,34 @@ function schedule(){
  if(blockAuto()){stopAuto();return}
  timer=setTimeout(()=>game.replay?seek(game.replay.index+1):send({type:'step'}),speed===8?30:1800/speed);
 }
+let previewTimer, previewSerial=0;
+function seatText(value){
+ names.forEach((n,i)=>{value=value.replaceAll(n,'席'+i)});
+ return value.trim();
+}
+function previewSpeech(){
+ clearTimeout(previewTimer);
+ const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
+ if(!hint)return;
+ hint.hidden=true;
+ if(!text||pending||journal?.format!=='momokuri-21.1')return;
+ previewTimer=setTimeout(()=>{
+  if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
+ },160);
+}
+function showMeaning({preview:p,serial}){
+ const hint=$('interpret');
+ if(serial!==previewSerial||!hint||pending)return;
+ const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
+  suspect:'疑いを表明',support:'信頼を表明',nominate:'吊り候補を提案',vote:'投票を依頼',
+  agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
+  pp:'PPを提案',fox:'狐の指摘',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+ hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
+  '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
+ hint.hidden=false;
+}
 function send(action){
+ previewSerial++;
  if(pending)return;
  pending=action;loading();
  if(!game)showLobby();
@@ -357,6 +387,7 @@ function handleError(message){
 }
 worker.onerror=()=>handleError('AIの起動に失敗しました。最新のブラウザで再読み込みしてください。');
 worker.onmessage=({data})=>{
+ if(data.preview)return showMeaning(data);
  if(data.ready){ready=true;if(pending)worker.postMessage(pending);return}
  if(data.progress){
   const {done,total}=data.progress;
@@ -587,7 +618,7 @@ document.addEventListener('focusin',e=>{
  }
 });
 document.addEventListener('input',e=>{
- if(e.target.id==='text'){draft=e.target.value;if(auto)stopAuto()}
+ if(e.target.id==='text'){draft=e.target.value;if(auto)stopAuto();previewSpeech()}
  if(e.target.id==='seek')$('position').textContent=(Number(e.target.value)+1)+' / '+(game.replay.last+1);
 });
 document.addEventListener('pointerdown',e=>{
@@ -622,8 +653,7 @@ document.addEventListener('submit',e=>{
   action={type:'speak',text:'#'+e.target.dataset.response+' '+(e.target.dataset.counter==='true'?'反対、'+q+'を吊ろう':q+'を疑う')};
  }
  if(id==='say'){
-   let text=$('text').value.trim();if(!text)return;
-   names.forEach((n,i)=>{text=text.replaceAll(n,'席'+i)});
+   const text=seatText($('text').value);if(!text)return;
    action={type:'speak',text};
  }
  if(id==='choose'){

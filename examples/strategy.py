@@ -72,6 +72,7 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
     }
     criteria = {
         "staged": "演技で疑った相方への投票を回避",
+        "certain": "確定した人外を優先",
         "commitment": "僅差のため提案先を優先",
         "fox_risk": "最後の狼を残して狐を優先",
         "forced": "選択肢は1つ", "win": "個人勝利", "draw": "引き分け",

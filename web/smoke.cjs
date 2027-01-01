@@ -7,11 +7,14 @@ const { chromium } = require('playwright');
 const html = fs.readFileSync('dist/index.html', 'utf8');
 const roles = { A: 'seer', B: 'wolf', C: 'magician', F: 'spy' };
 const powers = { A: 'divine', B: 'attack', C: 'revive', F: 'depart' };
-const cases = Object.keys(roles).flatMap(v => [v, 'watch-' + v]);
+const cases = Object.keys(roles).flatMap(v => [v, 'watch-' + v]).concat('early-C');
 
 async function run(browser, name) {
   const watch = name.startsWith('watch-'), variant = name.at(-1);
-  const seed = watch || variant === 'C' ? 0 : 1;
+  // C0 loses its magician before night three. Keep that handoff as well
+  // as a separate draw where the actual revival picker can be submitted.
+  const early = name === 'early-C';
+  const seed = watch || early ? 0 : variant === 'C' ? 2 : 1;
   const page = await browser.newPage({ offline: true, viewport: { width: 1366, height: 900 } });
   const errors = [];
   page.setDefaultTimeout(90000);
@@ -67,6 +70,7 @@ async function run(browser, name) {
     } else {
       assert.equal(s.roles[1], roles[variant]);
       const used = new Set();
+      let watchedAfterDeath = false;
       if (variant === 'B') {
         await click('whisper');
         await page.selectOption('#play', 'feud');
@@ -77,6 +81,7 @@ async function run(browser, name) {
       }
       for (let i = 0; i < 100 && !s.outcome; i++) {
         if (!s.alive.includes(1)) {
+          watchedAfterDeath = true;
           s = await autoplay();
         } else if (s.need) {
           used.add(s.need);
@@ -90,7 +95,12 @@ async function run(browser, name) {
             s = await submit('claim-form');
             assert.equal(s.claims[1], 'seer');
             assert.equal(s.events.at(-1).claim.is_wolf, s.private.at(-1).is_wolf);
+            const beforePreview = await page.evaluate(() => journal.checksum);
+            await page.fill('#text', 'レオン、リリィってどう見てる？');
+            await page.getByText('印象を質問　レオンへ　リリィ').waitFor();
             await page.fill('#text', '発言と票を見比べたいです。');
+            await page.locator('#interpret').filter({hasText:'自由文'}).waitFor();
+            assert.equal(await page.evaluate(() => journal.checksum), beforePreview);
             s = await submit('say');
             assert.equal(s.events.at(-1).text, '発言と票を見比べたいです。');
             await click('ask');
@@ -118,7 +128,10 @@ async function run(browser, name) {
           s = await advance('step');
         }
       }
-      assert.ok(used.has(powers[variant]), 'missing role action ' + powers[variant]);
+      if (early) {
+        assert.ok(watchedAfterDeath);
+        assert.ok(!used.has('revive'));
+      } else assert.ok(used.has(powers[variant]), 'missing role action ' + powers[variant]);
     }
     assert.equal(s.phase, 'ended');
     assert.ok(s.roles.every(Boolean));
@@ -129,6 +142,8 @@ async function run(browser, name) {
     await click('tab:thoughts');
     const ai = s.review.decisions.find(d => d.kind === 'vote');
     await page.selectOption('#review-seat', String(ai.actor));
+    assert.ok(ai.memory.account && ai.memory.private_reason);
+    assert.match(await page.locator('#scroll').innerText(), /説明案/);
     await page.locator('#scroll details summary').first().click();
     assert.match(await page.locator('#scroll details[open]').first().innerText(), /%/);
     await click('again');

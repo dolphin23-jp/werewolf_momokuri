@@ -18,7 +18,9 @@ from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
 from .roles import Role
-from .version import legacy
+from .version import legacy, modern
+from .ballot import declarations, definite, firm, remember, VILLAGE
+from .events import VoteMemory
 from .social import coalition, temperament, STYLES
 
 
@@ -68,6 +70,7 @@ class Decision:
     lines: tuple[LineRead, ...] = ()
     perspective: Perspective | None = None
     adjustments: tuple[Adjustment, ...] = ()
+    memory: VoteMemory | None = None
 
     @property
     def target(self) -> int | None:
@@ -328,7 +331,7 @@ def _rank(
     results: dict[int | None, list[Preference | None]],
     priorities: dict[int | None, float],
     rng: Random, *, plan: FoxPlan | None = None, declared: int | None = None,
-    avoid: int | None = None, focus: frozenset[int] = frozenset(),
+    avoid: int | None = None, focus: frozenset[int] = frozenset(), promise: bool = False,
 ) -> tuple[tuple[Option, ...], str]:
     options = []
     for target, runs in results.items():
@@ -356,6 +359,16 @@ def _rank(
             return (alternative, *options), "fox_risk"
     if declared not in {o.target for o in finalists}:
         declared = None
+    # A vote pledge costs credibility to break. Honour a close alternative
+    # before comparing small draw counts.
+    if promise and declared is not None and len(finalists) > 1:
+        stated = next(o for o in finalists if o.target == declared)
+        best = finalists[0]
+        if (stated.win > 0 and best.win - stated.win <= .125
+                and best.draw - stated.draw <= .125
+                and _close(results[best.target], results[declared], Preference.WIN)):
+            options.remove(stated)
+            return (stated, *options), "commitment"
     criterion = "forced"
     for outcome in (Preference.WIN, Preference.DRAW, Preference.TEAM):
         if len(finalists) < 2:
@@ -379,6 +392,14 @@ def _rank(
                 and stated.team + gap >= winner.team
                 and (stated.win >= winner.win or _close(
                     results[declared], results[winner.target], Preference.WIN))):
+            winner, criterion = stated, "commitment"
+        # Compare against the actual winner, not just the best raw win
+        # count. One noisy trial shouldn't undo a strongly supported pledge.
+        n = len(results[declared])
+        if (promise and winner.target != declared and 8 <= n <= 16
+                and stated.priority - winner.priority >= .30
+                and all(results[winner.target].count(outcome) - results[declared].count(outcome) <= 1
+                        for outcome in (Preference.WIN, Preference.DRAW, Preference.TEAM))):
             winner, criterion = stated, "commitment"
     if avoid is not None and options[0].target == avoid:
         criterion = "staged"
@@ -426,6 +447,17 @@ def decide(
         target = signals.nominations[view.seat]
         if target != avoid and target in targets and (role is Role.FOX or risks[target].fox_win < 0.30):
             declared = target
+    certain = frozenset()
+    promise = False
+    if modern.get() and kind is Move.VOTE:
+        certain = definite(view, belief, risks, plan)
+        if certain:
+            focus = certain
+        if declared is not None:
+            speech = declarations(view).get(view.seat)
+            promise = (speech is not None and firm(speech)
+                       and not (role in VILLAGE and not belief.possible_roles(declared) & {Role.WOLF, Role.FOX})
+                       and not (role in (Role.WOLF, Role.SPY) and dict(view.known_roles).get(declared) is Role.WOLF))
     board = perspective(view)
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
@@ -454,7 +486,12 @@ def decide(
             break
         batch = len(best)
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
-                               declared=declared, avoid=avoid, focus=focus)
+                               declared=declared, avoid=avoid, focus=focus, promise=promise)
+    memory = None
+    if certain:
+        criterion = "certain"
+    if modern.get() and kind is Move.VOTE:
+        memory = remember(view, ranking[0].target, criterion, ranking, avoid, plan)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
-                    belief.lines, board, adjustments)
+                    belief.lines, board, adjustments, memory)

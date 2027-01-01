@@ -152,7 +152,7 @@ def play(
             if votes.keys() != game.alive:
                 raise RuntimeError("全生存者の投票がそろっていません")
             for voter, choice in votes.items():
-                game.vote(voter, choice.target)
+                game.vote(voter, choice.target, memory=choice.memory)
         if game.phase is Phase.ENDED:
             return game
     raise RuntimeError("夜と投票の合計が200回に達しても決着しませんでした")

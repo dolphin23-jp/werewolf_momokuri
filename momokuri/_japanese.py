@@ -6,7 +6,7 @@ from unicodedata import normalize
 from ._exchange import POWERS, latest_proposal, latest_reply, pending
 from .events import Dialogue, DialogueKind as K, View
 from .rebuttal import speeches
-from .version import legacy
+from .version import legacy, modern
 
 _SEAT = r"(?:席|@)?([0-9])(?:番)?(?:さん|くん|ちゃん)?"
 _ADDRESS = _SEAT + r"(?:[、,:]|(?![0-9]))"
@@ -60,7 +60,7 @@ def _statement(view, line, number):
             if e.dialogue.kind in (K.ASK, K.WHY):
                 return latest_reply(view, K.ANSWER, subject, n)
         if number is None:
-            return Dialogue(K.NOMINATE, target=subject)
+            return Dialogue(K.SUSPECT if modern.get() else K.NOMINATE, target=subject)
         raise ValueError("質問の対象を確認してください。")
     for kind, phrase in ((K.SUPPORT, _SUPPORT), (K.SUSPECT, _SUSPECT)):
         if m := re.fullmatch(_PREFACE + _SEAT + phrase, line):
@@ -100,6 +100,8 @@ def parse_dialogue(view: View, text: str) -> Dialogue | None:
     if re.fullmatch(r"(?:#[0-9]{1,3}\s*)?回答[\s:、]+\S.*", value, re.S):
         return latest_reply(view, K.ANSWER, number=number)
     if number is None:
+        if modern.get() and (message := _conversational(body, question)):
+            return message
         if not legacy.get() and (extra := _context(view, body, question)):
             return extra
         if m := re.fullmatch(_ADDRESS + _ASK, body):
@@ -149,4 +151,25 @@ def _context(view, line, question):
     if m := re.fullmatch(_PREFACE + _SEAT + r"(?:は|を)(?:狼目で見てる|黒で見てる|狼だと思う|黒だと思う)", line):
         return Dialogue(K.SUSPECT, target=int(m[1]))
     if m := re.fullmatch(_SEAT + r"(?:の)?(?:票替え|誘導|投票先)が(?:怪しい|気になる|不自然)(?:から|ので)[、,]?(?:今日は)?(?:この人|そこ|この席)?" + _VOTE, line):
+        return Dialogue(K.NOMINATE, target=int(m[1]))
+
+
+def _conversational(line, question):
+    """Whole sentences only. No partial matches inside a denial or quotation."""
+    if m := re.fullmatch(_ADDRESS + r"(?:は|、)?(?:今|今日|今日は|今のところ)?(?:一番|いちばん)?"
+                         r"(?:怪しいのは誰|怪しい人は誰|狼っぽいのは誰|どこを?吊りたい|誰吊りたい|"
+                         r"どこに入れる|誰に入れる|誰を吊る|吊るなら誰|誰が怪しそう)(?:なの|ですか|の|かな)?", line):
+        return Dialogue(K.ASK, int(m[1]))
+    if m := re.fullmatch(_ADDRESS + _SEAT + r"(?:って|は|のこと)(?:どう見てる|どう思う|どう見ますか|どう思いますか|白いと思う|黒いと思う)(?:の|んですか)?", line):
+        return Dialogue(K.OPINION, int(m[1]), int(m[2]))
+    if m := re.fullmatch(_ADDRESS + r"昨日(?:は)?(?:なんで|どうして|なぜ)" + _SEAT +
+                         r"に(?:入れた|投票した|票を変えた)(?:の|んですか)?", line):
+        return Dialogue(K.BALLOT, int(m[1]), int(m[2]))
+    if m := re.fullmatch(_ADDRESS + r"昨日の?(?:投票|票)(?:の理由を教えて|の理由は|、?なんで変えたの|を変えたのはなぜ)", line):
+        return Dialogue(K.BALLOT, int(m[1]))
+    if question:
+        return None
+    if m := re.fullmatch(_PREFACE + _SEAT + r"(?:に(?:投票する|入れる)つもり|に投票する予定|を吊りたいです|"
+                         r"(?:が怪しい|は黒い|が気になる|を疑ってる)(?:から|ので)[、,]?(?:今日は)?"
+                         r"(?:そこを?吊りたい|吊りたい|吊ろう|そこに投票する|そこに入れる|投票する))", line):
         return Dialogue(K.NOMINATE, target=int(m[1]))

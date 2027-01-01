@@ -2,7 +2,8 @@
 
 import json
 
-from momokuri.record import Record
+from momokuri.record import Record, FORMAT
+from momokuri.dialogue import parse_dialogue, _render
 
 _record = None
 
@@ -11,6 +12,20 @@ def dispatch(raw, progress=None):
     global _record
     command = json.loads(raw)
     kind = command["type"]
+    if kind == "interpret":
+        # Read-only feedback. No action, bookmark or effect on the clock.
+        preview = {}
+        if _record and _record.version == FORMAT:
+            session = _record.session
+            view = session.game.view(session.human)
+            try:
+                msg = parse_dialogue(view, command["text"])
+                if msg:
+                    _render(view, msg)
+                    preview = dict(kind=msg.kind, to=msg.to, target=msg.target)
+            except ValueError as error:
+                preview = {"message": str(error)}
+        return json.dumps(dict(preview=preview, serial=command["serial"]))
     if kind == "frame":
         state = _record.frame(command["index"], command.get("seat"), command.get("reveal", False))
         result = {"state": state}

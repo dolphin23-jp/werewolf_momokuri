@@ -7,7 +7,7 @@ from random import Random
 from .claims import active_claims, render
 from .events import (
     Ability, Action, Ballot, Claim, Dawn, Dialogue, Howl, Phase, ReasonKind, Rebuttal, RebuttalKind,
-    Silence, Speech, Tactic, View, VoteReason, Whisper,
+    Silence, Speech, Tactic, View, VoteMemory, VoteReason, Whisper,
 )
 from .memory import preface
 from .night import NightReport, Rules, resolve
@@ -53,6 +53,7 @@ class Game:
         self.reports: list[NightReport] = []
         self._events: list[Dawn | Ballot | Speech | Silence | Howl] = []
         self._private: list[list[Action | Whisper]] = [[] for _ in roles]
+        self._memory: list[list[VoteMemory]] = [[] for _ in roles]
         self._votes: dict[int, int] = {}
         self._silent: set[int] = set()
         self._executed: int | None = None
@@ -74,6 +75,7 @@ class Game:
             tuple(self._private[seat]) if seat is not None else (),
             self._votes.get(seat) if seat is not None else None,
             seat in self._silent if seat is not None else False, self.outcome, self.rules,
+            tuple(self._memory[seat]) if seat is not None else (),
         )
 
     def _require(self, *phases: Phase) -> None:
@@ -219,7 +221,7 @@ class Game:
         lead = preface(self.view(actor), reason.actor) if recall else ""
         self._say(actor, lead + describe(reason, self._events), nomination=reason.actor, reason=reason)
 
-    def rebut(self, actor: int, rebuttal: Rebuttal) -> None:
+    def rebut(self, actor: int, rebuttal: Rebuttal, *, recall: bool = False) -> None:
         """Only the challenged seat can answer, citing the public log as it stands."""
         self._require(Phase.DAY)
         self._living(actor)
@@ -231,6 +233,12 @@ class Game:
         text = replies(self.view(), actor).get(rebuttal)
         if text is None:
             raise ValueError("expected an unanswered accusation and a matching public citation")
+        challenge = speeches(self._events, self.day)[rebuttal.reply_to - 1].reason
+        if recall and challenge and rebuttal.kind is RebuttalKind.CHANGE:
+            note = next((m for m in self._memory[actor] if m.day == challenge.day
+                         and m.round == challenge.round and m.target == challenge.target), None)
+            if note:
+                text = f"席{note.target}に入れたのは確かだよ。" + note.account
         self._say(actor, text, rebuttal=rebuttal)
 
     def speak(self, actor: int, text: str, *, trust: int | None = None) -> None:
@@ -279,12 +287,16 @@ class Game:
         self._silent.clear()
         self.phase = Phase.VOTING
 
-    def vote(self, voter: int, target: int) -> None:
+    def vote(self, voter: int, target: int, *, memory: VoteMemory | None = None) -> None:
         self._require(Phase.DAY, Phase.VOTING)
         self._living(voter)
         self._living(target)
         if voter == target or voter in self._votes:
             raise ValueError("no self vote or duplicate vote")
+        if memory is not None:
+            if (memory.day, memory.round, memory.target) != (self.day, self.round, target):
+                raise ValueError("vote memory does not match ballot")
+            self._memory[voter].append(memory)
         self._votes[voter] = target
         if len(self._votes) < len(self.alive):
             return
