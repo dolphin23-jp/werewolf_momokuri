@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import StrEnum, auto
 
+from .night import Rules
 from .outcome import Outcome
 from .roles import Role
 
@@ -86,3 +87,4 @@ class View:
     own_vote: int | None
     requested_silence: bool
     outcome: Outcome | None
+    rules: Rules = Rules()  # Public configuration only, never the role request.

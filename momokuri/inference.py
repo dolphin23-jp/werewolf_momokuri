@@ -1,0 +1,224 @@
+"""Seat-local role inference. The only input from a match is an immutable View."""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field
+from math import fsum, log2
+from random import Random
+
+from ._constraints import counts, night_mask, status_mask
+from ._rosters import RosterIndex, index
+from .events import Ability, Action, Ballot, Dawn, View, Whisper
+from .roles import Role
+
+
+class Contradiction(ValueError):
+    """The observations cannot be explained by any legal assignment."""
+
+
+@dataclass(frozen=True)
+class Deduction:
+    reason: str
+    before: int
+    after: int
+
+
+@dataclass(frozen=True)
+class Evidence:
+    """A soft, explicitly supplied hypothesis. Each point doubles its relative weight."""
+
+    source: str
+    assignment: Mapping[int, Role]
+    points: int
+
+
+def _matches(idx: RosterIndex, assignment: Mapping[int, Role]) -> int:
+    bits = idx.all
+    for seat, role in assignment.items():
+        bits &= idx.mask(seat, role)
+    return bits
+
+
+def _select(bits: int, rank: int) -> int:
+    """Index of a ranked set bit, without creating a list of up to 725,760 indices."""
+    offset = 0
+    while bits.bit_length() > 1:
+        half = bits.bit_length() // 2
+        lower = bits & ((1 << half) - 1)
+        count = lower.bit_count()
+        if rank < count:
+            bits = lower
+        else:
+            rank -= count
+            offset += half
+            bits >>= half
+    return offset
+
+
+@dataclass(frozen=True)
+class Belief:
+    """Feasibility is independent of prior probabilities and soft evidence."""
+
+    count: int
+    deductions: tuple[Deduction, ...]
+    alive: frozenset[int]
+    _index: RosterIndex = field(repr=False)
+    _possible: int = field(repr=False)
+    _groups: tuple[tuple[int, float], ...] = field(repr=False)
+
+    def allows(self, assignment: Mapping[int, Role]) -> bool:
+        return bool(self._possible & _matches(self._index, assignment))
+
+    def possible_roles(self, seat: int) -> frozenset[Role]:
+        return frozenset(r for r in Role if self._possible & self._index.mask(seat, r))
+
+    def _mass(self, mask: int) -> float:
+        mass = fsum((bits & mask).bit_count() * weight for bits, weight in self._groups)
+        return min(1.0, mass)
+
+    def probability(self, assignment: Mapping[int, Role]) -> float:
+        """Joint probability of all supplied seat-role pairs holding together."""
+        return self._mass(_matches(self._index, assignment))
+
+    def distribution(self, seat: int) -> dict[Role, float]:
+        return {r: self._mass(self._index.mask(seat, r)) for r in Role}
+
+    def living_counts(self, role: Role) -> dict[int, float]:
+        """Probability distribution of the number of surviving holders of a role."""
+        return {
+            n: self._mass(bits)
+            for n, bits in enumerate(counts(self._index, self.alive, role))
+            if bits & self._possible
+        }
+
+    def sample(self, rng: Random) -> tuple[Role, ...]:
+        """Draw a coherent full roster, preserving correlations between seats."""
+        groups = [bits for bits, _ in self._groups]
+        weights = [bits.bit_count() * weight for bits, weight in self._groups]
+        bits = rng.choices(groups, weights=weights)[0]
+        return self._index.roster(_select(bits, rng.randrange(bits.bit_count())))
+
+
+def _weighted_groups(
+    idx: RosterIndex, possible: int, spy_rate: float, evidence: Iterable[Evidence],
+) -> tuple[tuple[int, float], ...]:
+    # Group by additive log weights instead of keeping a float per full assignment.
+    scores = {0: possible}
+    seen: dict[str, Evidence] = {}
+    # A score bucket holds a full-width bitset. Keep the number of distinct
+    # sums bounded even if a caller supplies exponentially growing points.
+    spread = 0
+    for item in evidence:
+        if not item.source or type(item.points) is not int or not item.assignment:
+            raise ValueError("evidence needs a source, assignment and integer points")
+        if item.source in seen:
+            if seen[item.source] != item:
+                raise ValueError("conflicting evidence from the same source")
+            continue
+        seen[item.source] = item
+        matches = _matches(idx, item.assignment)
+        if not possible & matches or not possible & ~matches:
+            continue
+        spread += abs(item.points)
+        if spread > 128:
+            raise ValueError("combined absolute evidence exceeds 128 points")
+        updated = {}
+        for score, bits in scores.items():
+            for shift, part in ((0, bits & ~matches), (item.points, bits & matches)):
+                if part:
+                    key = score + shift
+                    updated[key] = updated.get(key, 0) | part
+        scores = updated
+
+    # A private role request can override even a 0% or 100% F setting. Once
+    # only one roster type is possible, condition on it regardless of the prior.
+    if possible & idx.spy and possible & ~idx.spy:
+        priors = ((idx.spy, spy_rate), (~idx.spy, 1 - spy_rate))
+    else:
+        priors = ((idx.all, 1.0),)
+    weighted = [
+        (bits & mask, score + log2(prior))
+        for score, bits in scores.items()
+        for mask, prior in priors if prior and bits & mask
+    ]
+    peak = max(score for _, score in weighted)
+    raw = [(bits, 2.0 ** (score - peak)) for bits, score in weighted]
+    total = fsum(bits.bit_count() * weight for bits, weight in raw)
+    return tuple((bits, weight / total) for bits, weight in raw)
+
+
+_ACTOR = {
+    Ability.ATTACK: Role.WOLF,
+    Ability.DIVINE: Role.SEER,
+    Ability.GUARD: Role.HUNTER,
+    Ability.MEDIUM: Role.MEDIUM,
+    Ability.REVIVE: Role.MAGICIAN,
+    Ability.DEPART: Role.SPY,
+}
+
+
+def infer(view: View, *, evidence: Iterable[Evidence] = ()) -> Belief:
+    """Replay a snapshot using only observed facts and public rules."""
+    if not isinstance(view, View):
+        raise TypeError("pass a public or seat-specific View")
+    idx = index(view.variant)
+    possible = idx.all
+    deductions = []
+
+    def apply(mask: int, reason: str) -> None:
+        nonlocal possible
+        narrowed = possible & mask
+        if not narrowed:
+            raise Contradiction(f"no legal roster after {reason}")
+        if narrowed != possible:
+            deductions.append(Deduction(reason, possible.bit_count(), narrowed.bit_count()))
+            possible = narrowed
+
+    for seat, role in view.known_roles:
+        apply(idx.mask(seat, role), f"seat {seat} known as {role.value}")
+    orders: dict[int, dict[Ability, Action]] = {}
+    for event in view.private:
+        if view.seat is None:
+            raise Contradiction("public observer cannot have private actions")
+        if isinstance(event, Whisper):
+            apply(idx.mask(event.actor, Role.WOLF), "whisper author")
+            continue
+        night = orders.setdefault(event.night, {})
+        if event.ability in night:
+            raise Contradiction("duplicate ability on one night")
+        night[event.ability] = event
+        apply(idx.mask(view.seat, _ACTOR[event.ability]), "own ability")
+
+    # A player who returned from the dead retains the same card. Replay all
+    # earlier parity checks, since a game cannot pass through a terminal board.
+    alive = frozenset(range(10))
+    for i, event in enumerate(view.events):
+        if isinstance(event, Dawn):
+            actions = orders.pop(event.day - 1, {})
+            for reading in actions.values():
+                if reading.ability in (Ability.DIVINE, Ability.MEDIUM):
+                    wolves = idx.mask(reading.target, Role.WOLF)
+                    apply(
+                        wolves if reading.is_wolf else ~wolves,
+                        f"night {reading.night} {reading.ability.value} on seat {reading.target}",
+                    )
+            apply(
+                night_mask(idx, view.variant, alive, event, actions, view.seat, view.rules),
+                f"dawn {event.day}",
+            )
+            alive -= frozenset(event.missing)
+            if event.revived is not None:
+                alive |= {event.revived}
+        elif isinstance(event, Ballot) and event.executed is not None:
+            if event.executed not in alive:
+                raise Contradiction("executed seat is not alive")
+            alive -= {event.executed}
+        else:
+            continue
+        side = None
+        if i == len(view.events) - 1 and view.outcome is not None:
+            side = view.outcome.side
+        apply(status_mask(idx, alive, side), f"day {event.day} after {type(event).__name__}")
+    if orders or alive != view.alive:
+        raise Contradiction("unmatched night actions or inconsistent living seats")
+    groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence)
+    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups)

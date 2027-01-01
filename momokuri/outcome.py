@@ -27,6 +27,16 @@ class Outcome:
     preferences: tuple[Preference, ...]
 
 
+def winning_side(population: int, wolves: int, foxes: int) -> Side | None:
+    """Shared parity rule for the controller and hypothetical boards."""
+    humans = population - wolves - foxes
+    if 0 < wolves < humans:
+        return None
+    if foxes:
+        return Side.FOX
+    return Side.WOLVES if wolves else Side.VILLAGE
+
+
 def evaluate(
     roles: tuple[Role, ...],
     alive: frozenset[int],
@@ -39,15 +49,9 @@ def evaluate(
         return Outcome(Side.DRAW, frozenset(), (Preference.DRAW,) * len(roles))
 
     living = [roles[i] for i in alive]
-    wolves = living.count(Role.WOLF)
-    foxes = living.count(Role.FOX)
-    humans = len(living) - wolves - foxes
-    if 0 < wolves < humans:
+    side = winning_side(len(living), living.count(Role.WOLF), living.count(Role.FOX))
+    if side is None:
         return None
-    if foxes:
-        side = Side.FOX
-    else:
-        side = Side.WOLVES if wolves else Side.VILLAGE
 
     def preference(i: int, role: Role) -> Preference:
         if role is Role.BAT:

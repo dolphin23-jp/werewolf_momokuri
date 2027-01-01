@@ -66,7 +66,7 @@ class Game:
             tuple(self._events), seat, known,
             tuple(self._private[seat]) if seat is not None else (),
             self._votes.get(seat) if seat is not None else None,
-            seat in self._silent if seat is not None else False, self.outcome,
+            seat in self._silent if seat is not None else False, self.outcome, self.rules,
         )
 
     def _require(self, *phases: Phase) -> None:
