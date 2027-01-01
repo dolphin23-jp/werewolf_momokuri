@@ -5,7 +5,7 @@ from argparse import ArgumentParser
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 
-from momokuri import Claim, Game, Phase, ReasonKind, Rebuttal, RebuttalKind, Role, VoteReason, infer
+from momokuri import Claim, Game, Phase, ReasonKind, Rebuttal, RebuttalKind, Role, Tactic, VoteReason, infer
 from momokuri.votes import describe
 
 
@@ -96,11 +96,13 @@ def _snapshots(row, on_rebuttal=None, on_nomination=None, on_first_ballot=None):
         if key in citations:
             raise ValueError("投票提案と根拠が一致しません")
         citations[key] = _reason(item)
+    ballots = deque(row["ballots"])
     for night in row["nights"]:
         if streams:
             for w in row.get("whispers", ()):
                 if w["night"] == game.day:
-                    game.whisper(w["actor"], w["text"], fake_seer=w["fake_seer"])
+                    game.whisper(w["actor"], w["text"], fake_seer=w["fake_seer"],
+                                 play=Tactic(w["play"]) if w.get("play") is not None else None)
         game.resolve_night(
             attack=night["attack"], divinations=dict(night["divinations"]),
             guards=dict(night["guards"]), revive=night["revival_target"],
@@ -126,14 +128,20 @@ def _snapshots(row, on_rebuttal=None, on_nomination=None, on_first_ballot=None):
                         game.nominate(n["actor"], n["target"], f"席{n['target']}を推します。")
         if day >= 3 and game.phase is Phase.DAY:
             yield game.view()
-        for ballot in row["ballots"]:
-            if ballot["day"] == day:
-                if on_first_ballot and ballot["round"] == 1:
-                    if game.phase is Phase.DAY:
-                        game.open_voting()
-                    on_first_ballot(game)
-                for voter, target in ballot["votes"]:
-                    game.vote(voter, target)
+        while ballots and ballots[0]["day"] == day:
+            ballot = ballots.popleft()
+            if game.phase not in (Phase.DAY, Phase.VOTING) or ballot["round"] != game.round:
+                raise ValueError("投票回数が記録と異なります")
+            if on_first_ballot and game.round == 1:
+                if game.phase is Phase.DAY:
+                    game.open_voting()
+                on_first_ballot(game)
+            for voter, target in ballot["votes"]:
+                game.vote(voter, target)
+            if game.phase is Phase.VOTING and game.round == ballot["round"]:
+                raise ValueError("開票に必要な票が不足しています")
+    if ballots:
+        raise ValueError("再生されなかった投票記録があります")
     if citations:
         raise ValueError("対応する投票提案のない根拠があります")
     if any(streams.values()):
@@ -163,7 +171,8 @@ def evaluate(report: dict) -> dict:
         try:
             for view in _snapshots(row):
                 counts["snapshots"] += 1
-                beliefs = [infer(view, use_votes=enabled, use_intents=False) for enabled in (False, True)]
+                beliefs = [infer(view, use_votes=enabled, use_intents=False, use_lines=False)
+                           for enabled in (False, True)]
                 for seat in sorted(view.alive):
                     predictions = [b.distribution(seat) for b in beliefs]
                     truth = Role(row["roles"][seat])

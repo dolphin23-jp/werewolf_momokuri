@@ -25,6 +25,7 @@ class Suspects:
     wolves: frozenset[int] = frozenset()
     foxes: frozenset[int] = frozenset()
     plan: FoxPlan | None = None
+    staging: frozenset[int] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -119,7 +120,8 @@ class Forecast:
         choices = self.alive - {voter}
         stated = self.signals.nominations[voter] if self.day == self.start_day else None
         if role in (Role.WOLF, Role.SPY):
-            if role is Role.WOLF and stated in wolves and stated in choices:
+            if (role is Role.WOLF and stated in wolves and stated in choices
+                    and voter not in self.suspects.staging):
                 # A wolf who publicly named a partner may follow through.
                 if self.rng.random() < 0.75:
                     return stated

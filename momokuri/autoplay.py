@@ -3,7 +3,7 @@
 from collections.abc import Callable
 from random import Random
 
-from .events import Phase, View
+from .events import Phase, Speech, Tactic, View, Whisper
 from .game import Game
 from .rebuttal import propose_rebuttal
 from .strategy import Decision, Move, decide
@@ -62,18 +62,35 @@ def _discuss(game: Game, seed: int) -> None:
             return
 
 
+def _agreement(view: View, pack: set[int], seed: int) -> tuple[Tactic | None, str]:
+    """Make one optional arrangement, without an extra public howl or changing cover RNG."""
+    if len(pack) != 2 or len(view.alive) < 7:
+        return None, ""
+    if any(isinstance(e, Whisper) and e.play for e in view.private):
+        return None, ""
+    if any(isinstance(e, Speech) and e.actor in pack and e.nomination in pack for e in view.events):
+        return None, ""
+    roll = Random(f"lines:{seed}:{view.day}").random()
+    if roll < 0.30:
+        return Tactic.DISTANCE, " 余裕があれば片方だけ相方を疑って、距離を取ろう。"
+    if roll < 0.60:
+        return Tactic.FEUD, " 危なくなければ明日はお互いを疑うふりをしよう。票は別に。"
+    return None, ""
+
+
 def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> int:
     """Only wolves submit attacks. Compare just the choices they disclose."""
     leader = min(attacks)
     first = attacks[leader].target
     if not talk:
         return first
+    play, message = _agreement(game.view(leader), set(attacks), seed)
     if game.day == 1:
         rng = Random(f"plan:{seed}")
         bluffer = rng.choice(sorted(attacks)) if rng.random() < 0.75 else None
         plan = ("今回は2人とも潜伏しよう。" if bluffer is None
                 else f"席{bluffer}が占いを騙って、もう1人は潜伏しよう。")
-        game.whisper(leader, plan, fake_seer=bluffer)
+        game.whisper(leader, plan + message, fake_seer=bluffer, play=play)
         return first
 
     shortlists = {}
@@ -81,7 +98,11 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
         picks = [option.target for option in proposal.ranking[:2]]
         shortlists[actor] = picks
         backup = f" 次点は席{picks[1]}。" if len(picks) == 2 else ""
-        game.whisper(actor, f"席{picks[0]}を噛みたい。{backup}")
+        line = f"席{picks[0]}を噛みたい。{backup}"
+        if actor == leader:
+            game.whisper(actor, line + message, play=play)
+        else:
+            game.whisper(actor, line)
     # A lone wolf keeps up the second howl. Otherwise the public count would
     # reveal exactly when the first wolf was executed, even after a revival.
     if len(attacks) == 1:

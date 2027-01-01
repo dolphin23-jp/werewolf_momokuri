@@ -225,6 +225,20 @@ def _question_motive(view, belief, targets, pressure, previous):
         sacrifice = read.kind is IntentKind.BUS
         if chance >= (0.25 if sacrifice else 0.40):
             choices[read] = (sacrifice, read.points, chance + 0.05 * (read.actor == previous))
+    # A relationship needs both a plausible pair and a living suspect.
+    # Avoid doubling up with the same proposal's individual motive.
+    cases = {}
+    for line in belief.lines:
+        if (line.points <= 0 or line.actor not in targets or line.citation in cited
+                or pressure[line.actor] >= 2 or line.citation[0] < view.day - 2):
+            continue
+        pair = belief.probability({i: Role.WOLF for i in line.pair})
+        wolf = belief.probability({line.actor: Role.WOLF})
+        if pair >= 0.04 and wolf >= 0.18:
+            cases[line] = pair + 0.05 * (line.actor == previous)
+    if cases and not any(r.kind is IntentKind.BUS for r in choices):
+        line = max(cases, key=cases.get)
+        return Plan(line.actor, line.reason + f"私は席{line.actor}を疑うよ。", line=line)
     if choices:
         read = max(choices, key=choices.get)
         return Plan(read.actor, describe_intent(read), read=read)
@@ -286,7 +300,7 @@ def _choose(view, nominations, previous):
     if village and (nominations or view.day >= 3):
         belief = belief or infer(view)
         question = _question_motive(view, belief, eligible, pressure, previous)
-        if question and question.read.kind is IntentKind.BUS:
+        if question and (question.line or question.read.kind is IntentKind.BUS):
             return question
     if view.day >= 3 and any(r.day == view.day - 1 for r in vote_reasons(view.events)):
         belief = belief or infer(view)

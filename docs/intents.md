@@ -63,6 +63,8 @@ python -m examples.evaluate_intents games.json --json scores.json
 
 ## 自動対戦の例
 
+以下の対局と集計はライン推理導入前の版（`7b9d929`）の記録。現行版の例は[ライン推理と狼同士の駆け引き](lines.md)を参照。
+
 ```sh
 python -m examples.strategy --variant A --seed 205 --samples 8 --detail --review 2
 ```

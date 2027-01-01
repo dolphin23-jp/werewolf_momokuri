@@ -9,11 +9,12 @@ from random import Random
 
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
-from ._wolf import accused_partner
+from ._wolf import accused_partner, staged_votes
 from .claims import records
 from .events import Phase, View
 from .inference import Belief, Evidence, ExecutionRisk, infer
 from .intents import IntentRead
+from .lines import LineRead
 from .outcome import Preference
 from .roles import Role
 
@@ -51,6 +52,7 @@ class Decision:
     credibility: tuple[tuple[int, float], ...] = ()
     plan: FoxPlan | None = None
     intents: tuple[IntentRead, ...] = ()
+    lines: tuple[LineRead, ...] = ()
 
     @property
     def target(self) -> int | None:
@@ -163,6 +165,7 @@ def _rank(
     results: dict[int | None, list[Preference | None]],
     priorities: dict[int | None, float],
     rng: Random, *, plan: FoxPlan | None = None, declared: int | None = None,
+    avoid: int | None = None,
 ) -> tuple[tuple[Option, ...], str]:
     options = []
     for target, runs in results.items():
@@ -185,7 +188,7 @@ def _rank(
                 and _close(results[first.target], results[plan.target], Preference.WIN, errors=2)):
             options.remove(alternative)
             return (alternative, *options), "fox_risk"
-    finalists = options
+    finalists = [o for o in options if avoid is None or o.target != avoid]
     criterion = "forced"
     for outcome in (Preference.WIN, Preference.DRAW, Preference.TEAM):
         if len(finalists) < 2:
@@ -210,6 +213,8 @@ def _rank(
                 and (stated.win >= winner.win or _close(
                     results[declared], results[winner.target], Preference.WIN))):
             winner, criterion = stated, "commitment"
+    if avoid is not None and options[0].target == avoid:
+        criterion = "staged"
     options.remove(winner)
     return (winner, *options), criterion
 
@@ -243,16 +248,21 @@ def decide(
         plan = fox_plan(belief, voter=view.seat, risks=risks)
     signals = Signals.from_view(view)
     power_trust = {i: score for i, score in trust.items() if i in signals.powers}
+    staging = (staged_votes(view, belief.living_counts(Role.FOX).get(1, 0))
+               if kind is Move.VOTE and role is Role.WOLF else frozenset())
+    avoid = None
+    if view.seat in staging:
+        avoid = next(i for i, r in view.known_roles if r is Role.WOLF and i != view.seat)
     declared = None
     if kind is Move.VOTE and view.round == 1 and not plan:
         target = signals.nominations[view.seat]
-        if target in targets and (role is Role.FOX or risks[target].fox_win < 0.30):
+        if target != avoid and target in targets and (role is Role.FOX or risks[target].fox_win < 0.30):
             declared = target
     priority = _priorities(view, role, belief, kind, targets, risks, plan, power_trust, declared)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
-        plan,
+        plan, staging,
     )
     rng = Random(f"{seed}:{view.seat}:{view.day}:{view.round}:{kind.value}")
     results = {t: [] for t in targets}
@@ -275,6 +285,6 @@ def decide(
             break
         batch = len(best)
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
-                               declared=declared)
+                               declared=declared, avoid=avoid)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
-                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents)
+                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents, belief.lines)

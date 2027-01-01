@@ -11,7 +11,10 @@ from momokuri import Phase, propose_plan
 from momokuri.claims import NAMES
 
 
-TACTICS = {"defend": "仲間の擁護", "bus": "身内切り", "split": "対立をあおる", "decoy": "疑いをそらす"}
+TACTICS = {
+    "defend": "仲間の擁護", "bus": "身内切り", "split": "対立をあおる", "decoy": "疑いをそらす",
+    "distance": "ライン切り", "feud": "偽装対立",
+}
 
 
 def _lines(row):
@@ -32,6 +35,7 @@ def _lines(row):
             "target": plan.target, "focus": plan.focus, "text": event.text,
             "tactic": plan.tactic.value if plan.tactic is not None else None,
             "read": plan.read.kind.value if plan.read else None,
+            "line": plan.line.kind.value if plan.line else None,
             "cites": plan.cites,
             "previous": plan.previous, "previous_alive": plan.previous in view.alive,
         })

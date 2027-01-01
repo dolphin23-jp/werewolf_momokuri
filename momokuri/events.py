@@ -130,12 +130,22 @@ class Howl:
     night: int
 
 
+class Tactic(StrEnum):
+    DEFEND = auto()
+    BUS = auto()
+    SPLIT = auto()
+    DECOY = auto()
+    DISTANCE = auto()
+    FEUD = auto()
+
+
 @dataclass(frozen=True)
 class Whisper:
     night: int
     actor: int
     text: str
     fake_seer: int | None = None
+    play: Tactic | None = None  # Optional private agreement for the following day.
 
 
 class Ability(StrEnum):

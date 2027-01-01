@@ -132,6 +132,23 @@ python -m examples.benchmark --games 2 --seed 201 --samples 8 --jobs 2 --json ga
 python -m examples.evaluate_intents games.json --json intents.json
 ```
 
+## ライン推理と狼の偽装対立
+
+特殊Aの自動対戦で、席2と席9は夜の相談どおりに互いを疑い、実際には別々の人に投票しました。席9の処刑後、狩人の席5がその食い違いを指摘します。
+
+> 2日目、席2と席9はお互いを吊ろうと言ってたのに、初票は席2が席8、席9が席6。対立を演じたのかも。私は席2を疑うよ。
+
+- `infer(view).wolf_pairs()` は死亡者も含む狼2人の組み合わせの確率、`wolf_partners(i)` は席iを狼と仮定したときの相方の分布を返します。各席が重視した発言や投票は `Belief.lines` で確認できます。
+- 狼は片方だけが仲間を疑うライン切り、互いに疑う偽装対立、処刑も視野に入れた身内切りを使い分けます。密話の作戦は狼だけが知り、ほかの席は公開の発言と開票結果から推理します。
+- [設計と検証結果](docs/lines.md)には推理の条件と限界をまとめています。最初のコマンドは投票先を固定した特殊Bの例、次は上記の特殊Aを最初から最後まで自動対戦させる例です。
+
+```sh
+python -m examples.lines
+python -m examples.strategy --variant A --seed 206 --samples 8 --detail --review 5
+python -m examples.benchmark --games 2 --seed 201 --samples 8 --jobs 2 --json games.json
+python -m examples.evaluate_lines games.json --json lines.json
+```
+
 ## AI同士の情報共有と騙り
 
 - `propose_claim(view, seed=...)` はその席が次に伝える申告を1件返します。保留は `None` です。自動対戦では同じ対局内で発言用シードを固定し、毎日の発言順を抽選します。各発言後に最新の視点を使い、潜伏中の結果も順に伝えます。

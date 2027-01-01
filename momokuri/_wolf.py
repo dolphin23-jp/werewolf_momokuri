@@ -1,10 +1,11 @@
 """A wolf's public commitments and the risk of exposing a partner."""
 
+from dataclasses import replace
 from random import Random
 
 from ._plan import Plan, Tactic
 from .claims import black_reports, records
-from .events import Ballot, Phase, Speech, View
+from .events import Ballot, Dawn, Phase, Speech, View, Whisper
 from .inference import infer
 from .roles import Role
 
@@ -20,17 +21,32 @@ def _partner(view: View) -> int | None:
 def accused_partner(view: View) -> int | None:
     """Living partner still named black in this wolf's active seer story."""
     partner = _partner(view)
-    if partner is not None:
-        for claim in reversed(records(view.events).get(view.seat, ())):
-            if claim.role is Role.SEER and claim.target == partner:
-                return partner if claim.is_wolf else None
+    if partner is not None and _named_black(records(view.events), view.seat, partner):
+        return partner
     return None
+
+
+def _named_black(ledger, actor, partner):
+    return next((c.is_wolf for c in reversed(ledger.get(actor, ()))
+                 if c.role is Role.SEER and c.target == partner), False)
+
+
+def agreed_play(view: View) -> Tactic | None:
+    """Only a plan shared by both wolves last night can shape today's play."""
+    partner = _partner(view)
+    if partner is None or view.phase not in (Phase.DAY, Phase.VOTING):
+        return None
+    pair = {view.seat, partner}
+    if any(isinstance(e, Dawn) and e.day == view.day and e.revived in pair for e in view.events):
+        return None
+    return next((w.play for w in reversed(view.private) if isinstance(w, Whisper)
+                 and w.night == view.day - 1 and w.actor in pair and w.play is not None), None)
 
 
 def _pressure(view, partner):
     # Each voter has one voice. Today's public suggestion supersedes yesterday's
     # final vote. Repeating one's own accusation adds no further pressure.
-    audience = view.alive - {view.seat, partner}
+    audience = view.alive - {view.seat, _partner(view)}
     votes = {}
     for event in view.events:
         if isinstance(event, Ballot) and event.day == view.day - 1:
@@ -40,6 +56,102 @@ def _pressure(view, partner):
     opponents = {i for i in audience if votes.get(i) == partner}
     accusers = black_reports(view.events).get(partner, set()) & audience
     return opponents, accusers
+
+
+def safe_to_distance(view: View, *, fox_alive: float | None = None) -> bool:
+    """Recheck both speakers' exposure. A real vote also risks a fox win."""
+    partner = _partner(view)
+    if (partner is None or view.phase not in (Phase.DAY, Phase.VOTING)
+            or len(view.alive) < 7 or view.round != 1):
+        return False
+    if fox_alive is not None and fox_alive >= 0.5:
+        return False
+    pair = {view.seat, partner}
+    ledger = records(view.events)
+    for wolf in pair:
+        if any((c.is_wolf and c.target in view.alive) or (c.is_wolf is False and c.target in pair)
+               for c in ledger.get(wolf, ())):
+            return False
+        opponents, accusers = _pressure(view, wolf)
+        # Even one outsider can turn a staged exchange into a real bandwagon.
+        if accusers or opponents:
+            return False
+    return True
+
+
+def staged_votes(view: View, fox_alive: float) -> frozenset[int]:
+    """Which wolves should keep a staged accusation off their real ballot?"""
+    play = agreed_play(view)
+    if play is None:
+        return frozenset()
+    pair = {view.seat, _partner(view)}
+    # Recheck at the time of each proposal, so a real sacrifice chosen
+    # instead of the agreed play remains a sacrifice. Later pressure can
+    # cancel a distance vote but cannot change the meaning of a past claim.
+    acting = set()
+    for n, event in enumerate(view.events):
+        if (isinstance(event, Speech) and event.day == view.day
+                and event.actor in pair and event.nomination in pair):
+            before = replace(view, events=view.events[:n], round=1)
+            if safe_to_distance(before):
+                acting.add(event.actor)
+    if not acting:
+        return frozenset()
+    hold = set(pair)
+    ledger = records(view.events)
+    for wolf in pair:
+        partner, = pair - {wolf}
+        if _named_black(ledger, wolf, partner):
+            hold.discard(wolf)
+    for wolf in pair - acting:
+        # A later genuine black or sacrifice can override the agreement.
+        if any(isinstance(e, Speech) and e.day == view.day and e.actor == wolf
+               and e.nomination in pair for e in view.events):
+            hold.discard(wolf)
+    if play is Tactic.DISTANCE and safe_to_distance(view, fox_alive=fox_alive):
+        # Only the initiating wolf may follow through on a quiet first ballot.
+        hold.difference_update(acting)
+    return frozenset(hold)
+
+
+def _opening(view, partner):
+    """Use the same public cues for a one-sided challenge and a staged exchange."""
+    for claim in reversed(records(view.events).get(partner, ())):
+        if claim.role is Role.SEER and claim.night == view.day - 1:
+            return (f"席{partner}、昨夜はどうして席{claim.target}を占ったの？"
+                    f"占い先が気になるから、今は席{partner}を疑ってる。")
+    for event in reversed(view.events):
+        if isinstance(event, Speech) and event.day == view.day and event.actor == partner:
+            if event.trust is not None:
+                return (f"席{partner}は何が決め手で席{event.trust}を信じたの？"
+                        f"私はそこに乗った席{partner}が引っかかる。")
+        if isinstance(event, Ballot) and event.day == view.day - 1:
+            voted = dict(event.votes).get(partner)
+            if voted is not None:
+                return (f"昨日の{event.round}回目、席{partner}は席{voted}に入れたよね。"
+                        f"あの票が気になる。今日は席{partner}を候補に挙げるよ。")
+    lines = (
+        f"私は席{partner}が気になる。席{partner}は誰を一番疑ってる？",
+        f"まだ迷ってるけど、吊るなら席{partner}かな。みんなはどう見てる？",
+        f"今のところ席{partner}に入れたい。本人の考えも聞かせてほしい。",
+    )
+    return lines[(view.day + view.seat + partner) % len(lines)]
+
+
+def _distance(view, partner, today):
+    play = agreed_play(view)
+    if play is None or view.seat in today or not safe_to_distance(view):
+        return None
+    if partner in today:
+        if play is not Tactic.FEUD or today[partner] != view.seat:
+            return None
+        if (view.day + partner) % 2:
+            line = f"席{partner}、私のどこが怪しかった？　私はむしろ席{partner}を疑ってるよ。"
+        else:
+            line = f"私は席{partner}に入れたい。今のは私に票を集めようとしてるように見えた。"
+    else:
+        line = _opening(view, partner)
+    return Plan(partner, line, tactic=play, focus=partner)
 
 
 def _at_risk(opponents, accusers):
@@ -95,7 +207,7 @@ def partner_plan(view: View, eligible: frozenset[int]) -> Plan | None:
     fresh = {i for i in opponents if today.get(i) == partner}
     attackers = (accusers | fresh | (opponents if len(opponents) >= 2 else set())) & eligible
     if not attackers:
-        return None
+        return _distance(view, partner, today)
     target = max(sorted(attackers), key=lambda i: (i in accusers, i in fresh))
     if target in accusers:
         opening = f"私が占った席{partner}は○だよ。" if cleared else f"席{partner}への●はまだ信じきれない。"

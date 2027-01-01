@@ -16,7 +16,8 @@ class VoteEvaluationTests(unittest.TestCase):
         row["nominations"] = [dict(day=3, actor=1, target=4)]
         report = {"games": [row, {**row, "mode": "silent"}]}
 
-        def predict(view, *, use_votes, use_intents):
+        def predict(view, *, use_votes, use_intents, use_lines):
+            self.assertFalse(use_lines)
             self.assertFalse(use_intents)
             belief = Mock()
             assumed = Role.WOLF if use_votes else Role.VILLAGER
@@ -30,8 +31,8 @@ class VoteEvaluationTests(unittest.TestCase):
         for day, (before, after) in enumerate(zip(calls[::2], calls[1::2]), 3):
             view = before.args[0]
             self.assertIs(view, after.args[0])
-            self.assertEqual(before.kwargs, {"use_votes": False, "use_intents": False})
-            self.assertEqual(after.kwargs, {"use_votes": True, "use_intents": False})
+            self.assertEqual(before.kwargs, {"use_votes": False, "use_intents": False, "use_lines": False})
+            self.assertEqual(after.kwargs, {"use_votes": True, "use_intents": False, "use_lines": False})
             self.assertEqual((view.phase, view.day), (Phase.DAY, day))
             self.assertEqual((view.seat, view.known_roles, view.private, view.outcome), (None, (), (), None))
             self.assertTrue(all(e.day < day for e in view.events if isinstance(e, Ballot)))

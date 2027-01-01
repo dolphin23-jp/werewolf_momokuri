@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 from math import fsum, log2
 from random import Random
 
@@ -11,6 +12,7 @@ from ._rosters import RosterIndex, index
 from ._testimony import testimony
 from .events import Ability, Action, Ballot, Dawn, Speech, View, VoteReason, Whisper
 from .intents import IntentRead, read_intents
+from .lines import LineRead, read_lines
 from .roles import Role
 from .votes import vote_factors
 
@@ -84,6 +86,27 @@ class Belief:
     vote_reasons: tuple[VoteReason, ...] = ()
     assessments: tuple[Assessment, ...] = ()
     intents: tuple[IntentRead, ...] = ()
+    lines: tuple[LineRead, ...] = ()
+
+    def wolf_pairs(self) -> dict[tuple[int, int], float]:
+        """Joint distribution over original wolf pairs. Death never changes a card."""
+        pairs = {}
+        for a, b in combinations(range(1, 10), 2):
+            mass = self.probability({a: Role.WOLF, b: Role.WOLF})
+            if mass:
+                pairs[a, b] = mass
+        return pairs
+
+    def wolf_partners(self, seat: int) -> dict[int, float]:
+        """P(other wolf | seat is a wolf), including dead seats. Empty if impossible."""
+        given = self.probability({seat: Role.WOLF})
+        if not given:
+            return {}
+        partners = {}
+        for (a, b), mass in self.wolf_pairs().items():
+            if seat in (a, b):
+                partners[b if seat == a else a] = mass / given
+        return partners
 
     def credibility(self) -> dict[int, float]:
         """Mass compatible with each other speaker's card and entire active story."""
@@ -227,6 +250,7 @@ _ACTOR = {
 def infer(
     view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
     use_votes: bool = True, use_rebuttals: bool = True, use_intents: bool = True,
+    use_lines: bool = True,
 ) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
@@ -306,6 +330,10 @@ def infer(
     if use_intents and use_claims and use_votes:
         adjustments, intents = read_intents(view, prior)
         factors.extend(adjustments)
+    lines = ()
+    if use_lines and use_claims and use_votes:
+        adjustments, lines = read_lines(view, prior, intents)
+        factors.extend(adjustments)
     if factors:
         groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes + factors)
-    return replace(prior, _groups=groups, assessments=assessments, intents=intents)
+    return replace(prior, _groups=groups, assessments=assessments, intents=intents, lines=lines)

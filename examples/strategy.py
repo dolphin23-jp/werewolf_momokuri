@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from momokuri import Ballot, Dawn, Decision, Game, Howl, Move, Side, Speech, View, decide
-from momokuri import IntentKind, autoplay
+from momokuri import IntentKind, autoplay, infer
 
 
 def play(
@@ -15,6 +15,21 @@ def play(
     def observe(view: View, choice: Decision) -> None:
         if view.seat == review and log is not None:
             log.extend(decision_log(view, choice))
+            if choice.kind is Move.VOTE and view.round == 1:
+                belief = infer(view)
+                pairs = sorted(belief.wolf_pairs().items(), key=lambda item: -item[1])
+                log.append("  最初の狼ペア候補　" + "　".join(
+                    f"席{a}と席{b} {p:.1%}" for (a, b), p in pairs[:3]
+                ))
+                executed = next((b.executed for b in reversed(view.events)
+                                 if isinstance(b, Ballot) and b.executed is not None), None)
+                if executed is not None:
+                    partners = belief.wolf_partners(executed)
+                    if partners:
+                        ranked = sorted(partners.items(), key=lambda item: -item[1])
+                        log.append(f"  処刑された席{executed}が狼なら、相方候補　" + "　".join(
+                            f"席{i} {p:.1%}" for i, p in ranked[:3]
+                        ))
 
     return autoplay.play(variant, seed=seed, samples=samples, talk=talk, observe=observe, choose=decide)
 
@@ -56,6 +71,7 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
         Move.DIVINE: "占い", Move.DEPART: "任務", Move.REVIVE: "蘇生",
     }
     criteria = {
+        "staged": "演技で疑った相方への投票を回避",
         "commitment": "僅差のため提案先を優先",
         "fox_risk": "最後の狼を残して狐を優先",
         "forced": "選択肢は1つ", "win": "個人勝利", "draw": "引き分け",
@@ -75,6 +91,10 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
                       f"席{read.focus}を疑う席{read.target}を吊る提案")
             yield (f"  席{view.seat}の推測　{read.day}日目の発言{read.number}で"
                    f"席{read.actor}が{action}。{motives[read.kind]}の可能性。")
+        for read in decision.lines:
+            a, b = read.pair
+            shift = "上げる" if read.points > 0 else "下げる"
+            yield f"  席{a}・席{b}の両狼の見込みを{shift}　{read.reason}"
     if decision.plan:
         yield f"  狐警戒　席{decision.plan.hold}を残し、席{decision.plan.target}を優先候補に"
     risks = dict(decision.risks)

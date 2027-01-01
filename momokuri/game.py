@@ -7,7 +7,7 @@ from random import Random
 from .claims import active_claims, render
 from .events import (
     Ability, Action, Ballot, Claim, Dawn, Howl, Phase, ReasonKind, Rebuttal, RebuttalKind,
-    Silence, Speech, View, VoteReason, Whisper,
+    Silence, Speech, Tactic, View, VoteReason, Whisper,
 )
 from .memory import preface
 from .night import NightReport, Rules, resolve
@@ -96,7 +96,9 @@ class Game:
             if self.roles[i] is Role.WOLF:
                 self._private[i].append(message)
 
-    def whisper(self, actor: int, text: str, *, fake_seer: int | None = None) -> None:
+    def whisper(
+        self, actor: int, text: str, *, fake_seer: int | None = None, play: Tactic | None = None,
+    ) -> None:
         self._require(Phase.NIGHT)
         self._living(actor)
         if self.roles[actor] is not Role.WOLF or not isinstance(text, str) or not text.strip():
@@ -105,7 +107,14 @@ class Game:
             self._living(fake_seer)
             if self.roles[fake_seer] is not Role.WOLF or self.day != 1:
                 raise ValueError("the seer bluff is assigned to a wolf on the first night")
-        self._tell_wolves(Whisper(self.day, actor, text, fake_seer))
+        if play is not None:
+            if (not isinstance(play, Tactic) or play not in (Tactic.DISTANCE, Tactic.FEUD)
+                    or sum(self.roles[i] is Role.WOLF for i in self.alive) != 2):
+                raise ValueError("a joint play requires two living wolves and a valid tactic")
+            if any(isinstance(e, Whisper) and e.night == self.day and e.play
+                   for e in self._private[actor]):
+                raise ValueError("a joint play has already been agreed for this night")
+        self._tell_wolves(Whisper(self.day, actor, text, fake_seer, play))
         self._events.append(Howl(self.day))
 
     def resolve_night(
