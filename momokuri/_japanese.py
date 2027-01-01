@@ -6,6 +6,7 @@ from unicodedata import normalize
 from ._exchange import POWERS, latest_proposal, latest_reply, pending
 from .events import Dialogue, DialogueKind as K, View
 from .rebuttal import speeches
+from .version import legacy
 
 _SEAT = r"(?:席|@)?([0-9])(?:番)?(?:さん|くん|ちゃん)?"
 _ADDRESS = _SEAT + r"(?:[、,:]|(?![0-9]))"
@@ -99,6 +100,8 @@ def parse_dialogue(view: View, text: str) -> Dialogue | None:
     if re.fullmatch(r"(?:#[0-9]{1,3}\s*)?回答[\s:、]+\S.*", value, re.S):
         return latest_reply(view, K.ANSWER, number=number)
     if number is None:
+        if not legacy.get() and (extra := _context(view, body, question)):
+            return extra
         if m := re.fullmatch(_ADDRESS + _ASK, body):
             return Dialogue(K.ASK, int(m[1]))
         if m := re.fullmatch(_ADDRESS + _WHY, body):
@@ -116,3 +119,34 @@ def parse_dialogue(view: View, text: str) -> Dialogue | None:
         if request is not None:
             return request
     return None if question else _statement(view, body, number)
+
+
+def _context(view, line, question):
+    """Only resolve a pronoun when a single public proposal supplies its referent."""
+    today = speeches(view.events, view.day)
+    last = today[-1] if today else None
+    if m := re.fullmatch(_ADDRESS + r"(?:昨日の)?(?:投票理由は|投票先を教えて|票を変えた理由は|どうして票を変えたの|昨日は誰に入れたの)", line):
+        return Dialogue(K.BALLOT, int(m[1]))
+    if m := re.fullmatch(_ADDRESS + r"昨日(?:は)?(?:なぜ|どうして)" + _SEAT + r"に(?:投票した|入れた)(?:の|んですか)?", line):
+        return Dialogue(K.BALLOT, int(m[1]), int(m[2]))
+    if m := re.fullmatch(_ADDRESS + r"(?:今のところ|結局|率直に)?(?:一番黒いのは誰|吊り候補は誰|誰を吊るつもり|誰に入れる予定|誰が狼だと思う)", line):
+        return Dialogue(K.ASK, int(m[1]))
+    if m := re.fullmatch(_ADDRESS + _SEAT + r"(?:って|は)(?:村目|狼目|白だと思う|黒だと思う|どう見える|どう思ってる)", line):
+        return Dialogue(K.OPINION, int(m[1]), int(m[2]))
+    if last and last.actor != view.seat and last.nomination is not None:
+        if line in ("その人を疑う理由は", "どうしてその人", "根拠は", "どこが怪しいの"):
+            return Dialogue(K.WHY, last.actor)
+        if not question and line in ("私もその人に入れる", "その提案に賛成", "私も同じ人に投票する"):
+            return Dialogue(K.FOLLOW, last.actor, last.nomination)
+        if m := re.fullmatch(_ADDRESS + r"その人(?:をどう思う|はどう見てる)", line):
+            return Dialogue(K.OPINION, int(m[1]), last.nomination)
+    if question:
+        return None
+    if m := re.fullmatch(_PREFACE + _SEAT + r"(?:の)?(?:票替え|投票先|昨日の発言|誘導|かばい方|庇い方)(?:が|は)(?:不自然|引っかかる|怪しい|気になる|おかしい)", line):
+        return Dialogue(K.SUSPECT, target=int(m[1]))
+    if m := re.fullmatch(_PREFACE + _SEAT + r"(?:は|を)(?:村目で見てる|村目で見ています|白で見てる|信用したい|残したい)", line):
+        return Dialogue(K.SUPPORT, target=int(m[1]))
+    if m := re.fullmatch(_PREFACE + _SEAT + r"(?:は|を)(?:狼目で見てる|黒で見てる|狼だと思う|黒だと思う)", line):
+        return Dialogue(K.SUSPECT, target=int(m[1]))
+    if m := re.fullmatch(_SEAT + r"(?:の)?(?:票替え|誘導|投票先)が(?:怪しい|気になる|不自然)(?:から|ので)[、,]?(?:今日は)?(?:この人|そこ|この席)?" + _VOTE, line):
+        return Dialogue(K.NOMINATE, target=int(m[1]))

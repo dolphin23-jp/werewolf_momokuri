@@ -9,7 +9,7 @@ function loadSlots(){
   try{
    const saved=JSON.parse(localStorage.getItem(storagePrefix+slot));
    const data=saved?.record;
-   slots[slot]=data?.format==='momokuri-11.1'&&data.setup&&Array.isArray(data.position)
+   slots[slot]=['momokuri-11.1','momokuri-15.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
     &&Array.isArray(data.actions)&&Number.isFinite(saved.at)?saved:null;
   }catch{slots[slot]=null;storageWarning=true}
  }
@@ -63,7 +63,7 @@ function archive(){
  modal('対局記録',cards+`<p>${storageWarning?'この環境での記録はページを閉じると消えます。ゲーム内でダウンロードしたJSONを選んでください。':'同じブラウザに途中の対局と終局した対局を各1件保存します。別の端末やブラウザでは保存したJSONを選んでください。'}</p>
  <div class="file-choice"><label for="record-file" class="dark wide">${icon('history')} 記録ファイルを開く</label>
  <input type="file" id="record-file" accept=".json,application/json"></div>
- <p>同じ版の記録を使用してください。再現には少し時間がかかります。</p>`);
+ <p>Phase 11・15 の記録に対応しています。再現には少し時間がかかります。</p>`);
 }
 function overwriteWarning(next){
  modal('中断した対局があります','<p>続けると途中の自動保存が置き換わります。前の対局を残すには、再開して「保存」からダウンロードしてください。</p>'+

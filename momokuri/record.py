@@ -8,7 +8,10 @@ from .claims import active_claims
 from .events import Phase
 from .session import Session, _event, public_log
 
-FORMAT = "momokuri-11.1"
+from .version import legacy
+
+FORMAT = "momokuri-15.1"
+OLD = "momokuri-11.1"
 _FIELDS = {
     "step": (), "end_day": (), "night": ("target",), "vote": ("target",),
     "whisper": ("text", "play", "fake_seer"),
@@ -58,7 +61,7 @@ class _Frame:
 class Record:
     """A session, its accepted inputs and compact bookmarks into append-only logs."""
 
-    def __init__(self, *, variant, seed, human, requested=None, samples=4):
+    def __init__(self, *, variant, seed, human, requested=None, samples=4, version=FORMAT):
         if type(seed) is not int or not 0 <= seed <= 0xffffffff:
             raise ValueError("シードの値が正しくありません。")
         if type(samples) is not int or not 1 <= samples <= 4:
@@ -66,12 +69,20 @@ class Record:
         if not isinstance(variant, str) or (requested is not None and not isinstance(requested, str)):
             raise ValueError("村の設定を読み取れません。")
         self.setup = dict(variant=variant, seed=seed, human=human, requested=requested, samples=samples)
-        self.session = Session(**self.setup)
+        self.version = version
+        self.session = self._run(Session, **self.setup)
         self._actions = []
         self._frames = []
         self._chapters = []
         self._roles = [dict(self.session.game.view(i).known_roles) for i in range(10)]
         self._mark()
+
+    def _run(self, function, *args, **kwargs):
+        token = legacy.set(self.version == OLD)
+        try:
+            return function(*args, **kwargs)
+        finally:
+            legacy.reset(token)
 
     def _mark(self):
         g = self.session.game
@@ -89,12 +100,12 @@ class Record:
 
     def act(self, command):
         if isinstance(command, dict) and command.get("type") == "pov":
-            self.session.act(command)
+            self._run(self.session.act, command)
             return
         _validate(command)
         if len(self._actions) >= _MAX_ACTIONS:
             raise ValueError("対局の記録上限です。")
-        self.session.act(command)
+        self._run(self.session.act, command)
         self._actions.append(dict(command))
         self._mark()
 
@@ -106,14 +117,14 @@ class Record:
 
     def export(self):
         """This record is private. It includes the seed and the player's own whispers."""
-        data = dict(format=FORMAT, setup=self.setup.copy(), actions=[a.copy() for a in self._actions],
+        data = dict(format=self.version, setup=self.setup.copy(), actions=[a.copy() for a in self._actions],
                     pov=self.session.pov, position=self._position())
         return dict(data, checksum=_checksum(data))
 
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") != FORMAT:
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)
@@ -123,7 +134,7 @@ class Record:
             raise ValueError("記録が破損しています。元のファイルを確認してください。")
         for command in data["actions"]:
             _validate(command)
-        result = cls(**data["setup"])
+        result = cls(**data["setup"], version=data["format"])
         count = len(data["actions"])
         for i, command in enumerate(data["actions"]):
             if progress:

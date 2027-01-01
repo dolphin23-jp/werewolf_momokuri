@@ -4,7 +4,7 @@ from .events import Dialogue, DialogueKind as K, Phase, Speech, View
 from .rebuttal import speeches
 from .roles import Role
 
-QUESTIONS = {K.ASK, K.WHY, K.OPINION}
+QUESTIONS = {K.ASK, K.WHY, K.OPINION, K.BALLOT}
 POWERS = {
     K.DIVINE: (Role.SEER, "占って"),
     K.GUARD: (Role.HUNTER, "護衛して"),
@@ -38,7 +38,7 @@ def _compatible(request, kind, target):
     if kind in OPINIONS:
         return request.kind is K.OPINION and request.target == target
     if kind is K.ANSWER:
-        return request.kind in QUESTIONS and (request.kind is not K.OPINION or target is None)
+        return request.kind in QUESTIONS and (request.kind not in (K.OPINION, K.BALLOT) or target is None)
     if kind is K.COUNTER:
         return request.kind in (K.VOTE, K.PP) and target != request.target
     return kind in (K.AGREE, K.DISSENT) and request.kind in REQUESTS

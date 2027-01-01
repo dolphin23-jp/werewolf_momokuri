@@ -18,6 +18,8 @@ from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
 from .roles import Role
+from .version import legacy
+from .social import coalition, temperament, STYLES
 
 
 class Move(StrEnum):
@@ -200,6 +202,8 @@ def _priorities(
     if opening:
         whites = {c.target for c in records(view.events).get(view.seat, ())
                   if c.role is Role.SEER and c.is_wolf is False}
+    joint = (coalition(view, belief, risks, board, staged_votes(view, fox_alive) if role is Role.WOLF else ())
+             if kind is Move.VOTE and not legacy.get() else {})
     result = {}
     for target in targets:
         if target is None:
@@ -282,6 +286,11 @@ def _priorities(
                 value -= 0.2
             elif target == declared:
                 value += 0.2
+        if target in joint:
+            adjust("coalition", *joint[target])
+        if opening and not plan and not legacy.get():
+            delta, reason = temperament(view, target, board, belief)
+            adjust("style", delta, STYLES[view.seat] + "　" + reason)
         result[target] = value + sum(item.delta for item in adjustments[start:])
     return result, tuple(adjustments)
 

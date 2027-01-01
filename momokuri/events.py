@@ -109,6 +109,7 @@ class Rebuttal:
 class DialogueKind(StrEnum):
     ASK = auto()
     WHY = auto()
+    BALLOT = auto()
     OPINION = auto()
     VOTE = auto()
     DIVINE = auto()

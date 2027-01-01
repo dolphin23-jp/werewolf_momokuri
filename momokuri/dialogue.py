@@ -7,7 +7,8 @@ from ._exchange import (
 )
 from ._japanese import parse_dialogue
 from .claims import active_claims, black_reports, records
-from .events import Ability, Dawn, Dialogue, DialogueKind, Phase, Speech, View
+from .version import legacy
+from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
 from .inference import infer
 from .rebuttal import speeches
@@ -91,6 +92,8 @@ def _render(view, msg):
             return lead + _opinion_text(view, kind, target), None
         if kind is K.ANSWER:
             if target is None:
+                if request is K.BALLOT:
+                    return lead + _ballot_answer(view, source.dialogue.target), None
                 if request is K.OPINION:
                     return lead + f"席{source.dialogue.target}については判断を保留したい。", None
                 return lead + "まだ一人に絞れないな。占いの報告とみんなの意見を聞いて決めたい。", None
@@ -122,6 +125,10 @@ def _render(view, msg):
         return _opinion_text(view, kind, target), None
     if number is not None or (to is None and kind not in (K.NOMINATE, K.FOX, K.PP)):
         raise ValueError("発言の宛先が正しくありません。")
+    if kind is K.BALLOT:
+        if view.day < 3:
+            raise ValueError("前日の投票がまだありません。")
+        return f"席{to}、昨日の投票理由は？", None
     if kind is K.OPINION:
         if target not in view.alive or target == to:
             raise ValueError("質問相手とは別の生存者を選んでください。")
@@ -200,6 +207,12 @@ def _opinion(view, target, choices):
         return K.SUSPECT if True in reported else K.SUPPORT
     public = replace(view, seat=None, private=(), known_roles=(), own_vote=None, requested_silence=False)
     risk = infer(public).hostility(target)
+    if not legacy.get():
+        # A bluff or trap can be tested without making a new voting commitment.
+        if choices.get(target) == view.seat and view.seat in (2, 9) and risk >= .4:
+            return K.SUSPECT
+        if view.seat in (1, 3) and .1 < risk < .7:
+            return K.ANSWER
     if risk >= 0.60:
         return K.SUSPECT
     if risk <= 0.20:
@@ -224,6 +237,8 @@ def _respond(view, number, speech, choices):
     """Choose a reply from the listener's own view, never their unsealed vote."""
     msg = speech.dialogue
     actor, target = view.seat, msg.target
+    if msg.kind is K.BALLOT:
+        return reply(number, speech, K.ANSWER)
     if msg.kind is K.OPINION:
         answer = _opinion(view, target, choices)
         return reply(number, speech, answer, target if answer in OPINIONS else None)
@@ -259,6 +274,11 @@ def _respond(view, number, speech, choices):
                                               else Role.MADMAN}) >= 0.35))
         elif target in pack:
             agree = False
+        elif (not legacy.get() and speech.actor in pack and role in (Role.WOLF, Role.SPY)
+              and (role is Role.WOLF or len(view.alive) > 2 * len(pack & view.alive) + 2)
+              and infer(view).execution_risks()[target].fox_win < .30
+              and any(victim in pack for i, victim in choices.items() if i not in pack)):
+            agree = True
         elif actor in choices:
             agree = choices[actor] == target
             other = choices[actor]
@@ -373,6 +393,8 @@ def propose_dialogue(view: View, *, initiate: bool = False) -> Dialogue | None:
         if request:
             return request
     excluded = {view.seat, *(e.dialogue.to for e in starts)}
+    if not legacy.get() and (probe := _probe(view, choices, excluded)):
+        return probe
     if view.seat in choices:
         target = choices[view.seat]
         undecided = sorted(view.alive - excluded - {target} - choices.keys())
@@ -391,3 +413,59 @@ def propose_dialogue(view: View, *, initiate: bool = False) -> Dialogue | None:
         return Dialogue(K.WHY, speakers[-1])
     listeners = sorted(view.alive - excluded)
     return Dialogue(K.ASK, listeners[0]) if listeners else None
+
+
+def _ballot_answer(view, subject):
+    """Describe the last completed day without inventing an unrecorded motive."""
+    day = view.day - 1
+    actor = view.seat
+    votes = [(e.round, dict(e.votes)[actor]) for e in view.events
+             if isinstance(e, Ballot) and e.day == day and actor in dict(e.votes)]
+    if not votes:
+        return "昨日は投票していないよ。"
+    _, final = votes[-1]
+    targets = [t for _, t in votes]
+    if subject is not None and subject not in targets:
+        return f"昨日は席{subject}には入れていないよ。最後は席{final}に投票した。"
+    target = final if subject is None else subject
+    sequence = " → ".join(f"席{t}" for t in targets)
+    lead = f"昨日の票は{sequence}。" if len(votes) > 1 else f"昨日は席{target}に入れたよ。"
+    history = speeches(view.events, day)
+    announced = next((e.nomination for e in reversed(history)
+                      if e.actor == actor and e.nomination is not None), None)
+    if target == announced:
+        return lead + "議論で挙げた候補に投票したんだ。"
+    if announced is not None:
+        lead += f"提案した席{announced}と違うのは確かだよ。"
+    for e in reversed(history):
+        if e.claim and e.claim.target == target and e.claim.is_wolf:
+            return lead + f"昨日、席{e.actor}が席{target}に●を出していたね。"
+    if len(set(targets)) > 1:
+        return lead + "同票の後に投票先を変えたよ。"
+    return lead + "決め手になる根拠までは示せないな。"
+
+
+def _probe(view, choices, excluded):
+    """Different approaches to testing public stories. No secret motive is spoken."""
+    actor = view.seat
+    others = sorted(view.alive - excluded)
+    if actor in (4, 8):
+        last = [dict(e.votes) for e in view.events if isinstance(e, Ballot) and e.day == view.day-1]
+        if last:
+            for i in others:
+                nominees = [e.nomination for e in speeches(view.events, view.day-1)
+                            if e.actor == i and e.nomination is not None]
+                if i in last[-1] and (last[0][i] != last[-1][i] or
+                                      (nominees and nominees[-1] != last[-1][i])):
+                    return Dialogue(K.BALLOT, i)
+    if actor in (2, 9):
+        critic = next((i for i in others if choices.get(i) == actor), None)
+        if critic is not None:
+            return Dialogue(K.WHY, critic)
+    if actor in (1, 6, 7) and actor in choices and not any(
+            e.dialogue and e.dialogue.kind is K.OPINION for e in speeches(view.events, view.day)):
+        target = choices[actor]
+        for i in others:
+            if i != target and i not in choices and (i, target) not in stances(view.events, view.day):
+                return Dialogue(K.OPINION, i, target)
+    return None

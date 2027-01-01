@@ -8,6 +8,7 @@ worker.postMessage({bundle});
 
 const names = ['村長','モモ','レオン','リリィ','シオン','ガルド','ノエル','ルカ','ツバキ','フィン'];
 const people = ['村の創始者の家系。初日の襲撃先。','花屋の看板娘。季節の草花に詳しい。','旅の剣士。村外れの道を見張っている。','焼き菓子が自慢のパン職人。','古い記録を守る図書館司書。','祭りの準備に忙しい鍛冶屋。','星の動きを追う旅の占星家。','森と村を行き来する薬草採り。','遠い国から来た人形師。','噂を集めて歌にする吟遊詩人。'];
+const habits = ['調停　複数の人が推す候補を優先','共感　対立する二人の意見を聞く','追及　自分を疑う相手に理由を問う','慎重　意見を出していない人の判断を保留','検証　再投票での票替えを点検','決断　支持の集まる候補に票を寄せる','洞察　不自然な連携を重視','独立　多数派への便乗を避ける','観察　昨日の票と今日の提案を比較','揺さぶり　疑われていない提案者にも注目'];
 const ids = names.map((_,i)=>i);
 const icons = {
  save:'M12 3V16M6 10L12 16L18 10M3 15V21H21V15',
@@ -189,6 +190,7 @@ function help(){
  <h3>夜と初日犠牲者</h3><p>初日の襲撃先は村長です。村長は人狼以外のどの役職にもなり、生存・蘇生時はAIとして行動します。狼同士は夜だけ相談できます。</p>
  <h3>議論と投票</h3><p>「次へ」でAIが発言します。自動進行はいつでも停止できます。昼は仮想12時間。発言で時間が進み、同票なら再投票し、初回を含む4回目も同票なら引き分けます。</p>
  <h3>話しかける</h3><p>「質問・依頼」から選ぶか、「レオン、リリィをどう思う？」「席4、席5を占って」「なぜ？」などと送ります。疑いや支持、対案などを文型に沿って読み取ります。認識できない文章もログに残ります。役職や判定の宣言は「CO」から行います。</p>
+ <h3>投票をたどる</h3><p>3日目から「レオン、昨日の投票理由は？」と聞けます。直前の提案には「根拠は？」「私もその人に入れる」と返せます。AIの判断傾向は入村前に顔を押して確認できます。</p>
  <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。発言の返信番号から元の発言を確認できます。</p>
  <h3>保存とリプレイ</h3><p>操作のたびにこの端末に自動保存します。保存が制限される環境では「手動保存」でJSONを保存してください。「対局記録」から再開できます。終局後の「リプレイ」では議論を巻き戻し、当時の視点と実際の配役を見比べられます。</p>
  <details><summary>動作環境とライセンス</summary><p>対局はこの端末で実行されます。通信とAPIキーは不要です。</p><pre>${esc($('licenses').textContent)}</pre></details>`);
@@ -200,7 +202,7 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
  const reply=e.dialogue?.reply_to||e.rebuttal?.reply_to;
  const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
@@ -264,6 +266,7 @@ function thoughts(){
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。個人勝率は試行による推定です。</p>
  <select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ `<p class="secret">${habits[reviewSeat]}</p>`+
  moves.map(p=>`<p class="secret">${p.day}日目　${({defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
   const q=d.perspective;
@@ -428,12 +431,12 @@ function responses(){
   const e=today[n-1],{kind,target}=e.dialogue;
   const options=[['回答拒否','保留']];
   if(kind==='opinion')options.unshift(['席'+target+'が少し気になる','疑っている'],['席'+target+'を信じたい','信じている']);
-  else if(!['ask','why'].includes(kind))options.unshift(['賛成','賛成'],['反対','反対']);
+  else if(!['ask','why','ballot'].includes(kind))options.unshift(['賛成','賛成'],['反対','反対']);
   const picks=game.targets.filter(i=>i!==target);
   const counter=['vote','pp'].includes(kind);
   return `<div class="history"><b>${names[e.actor]}　#${n}</b><p>${label(e.text)}</p>
    <div class="line">${options.map(([cmd,title])=>btn('reply:#'+n+' '+cmd,title,'light')).join('')+
-    (['ask','why','opinion'].includes(kind)?btn('write:'+n,'理由を書く','dark'):'')}</div>
+    (['ask','why','opinion','ballot'].includes(kind)?btn('write:'+n,'理由を書く','dark'):'')}</div>
    ${(counter||['ask','why'].includes(kind))&&picks.length?`<form class="flex" data-response="${n}" data-counter="${counter}">
     <select aria-label="候補を選ぶ">${seatOpts(picks)}</select><button class="light">${counter?'対案を出す':'候補を答える'}</button></form>`:''}</div>`;
  }).join('');
@@ -442,7 +445,7 @@ function askForm(i=null){
  const others=game.targets;
  modal('質問・依頼',responses()+`<form id="request">
  <label for="topic">話したいこと</label><select id="topic">
- ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
+ ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',...(game.day>=3&&journal.format!=='momokuri-11.1'?{ballot:'質問　昨日の投票理由は？'}:{}),suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
  ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
  fox:'狐を告発',pp:'PPを呼びかける',...(others.some(n=>game.claims[n])?{trust:'COした人を支持する'}:{})}).map(([k,v])=>opt(k,v)).join('')}</select>
  <div id="addr"><label for="to">発言相手</label><select id="to">${seatOpts(others,i)}</select></div>
@@ -453,7 +456,7 @@ function requestInputs(){
  const topic=$('topic').value,solo=['nominate','fox','pp','support','suspect'].includes(topic);
  let to=Number($('to').value);
  $('addr').hidden=solo;
- $('obj').hidden=['ask','why','trust'].includes(topic);
+ $('obj').hidden=['ask','why','trust','ballot'].includes(topic);
  if(topic==='trust')$('to').innerHTML=seatOpts(game.targets.filter(i=>game.claims[i]),to);
  else if($('to').options.length!==game.targets.length)$('to').innerHTML=seatOpts(game.targets,to);
  to=Number($('to').value);
@@ -475,7 +478,7 @@ function whisperForm(){
 function info(i){
  const s=game;
  if(!s){
-  modal(names[i],`<div class="flex"><div class="large-face">${avatars(i)}</div><p>${people[i]}</p></div>
+  modal(names[i],`<div class="flex"><div class="large-face">${avatars(i)}</div><p>${people[i]}</p></div><div><h3>AIの判断傾向</h3><p>${habits[i]}</p></div>
   ${i?btn('pick:'+i,'このキャラで参加する','primary wide'):'<p>村長は初日犠牲者専用の席です。</p>'}`);
   return;
  }
@@ -636,7 +639,7 @@ document.addEventListener('submit',e=>{
    const to=Number($('to').value),topic=$('topic').value,target=$('object').value;
    if(!$('obj').hidden&&!target){$('modal').close();notify('対象がいません。');return}
    const p='席'+to+'、',q='席'+target;
-   action={type:'speak',text:({ask:p+'誰を疑う？',opinion:p+q+'をどう思う？',suspect:q+'が少し気になる',support:q+'を信じたい',why:p+'理由を教えて',vote:p+q+'に投票して',divine:p+q+'を占って',guard:p+q+'を護衛して',revive:p+q+'を蘇生して',nominate:q+'を吊ろう',fox:q+'は狐',pp:'PP '+q,trust:'席'+to+'の発言を支持します。'})[topic]};
+   action={type:'speak',text:({ask:p+'誰を疑う？',opinion:p+q+'をどう思う？',suspect:q+'が少し気になる',support:q+'を信じたい',why:p+'理由を教えて',ballot:p+'昨日の投票理由は？',vote:p+q+'に投票して',divine:p+q+'を占って',guard:p+q+'を護衛して',revive:p+q+'を蘇生して',nominate:q+'を吊ろう',fox:q+'は狐',pp:'PP '+q,trust:'席'+to+'の発言を支持します。'})[topic]};
    if(topic==='trust')action.trust=to;
  }
  if(id==='whisper-form'){
