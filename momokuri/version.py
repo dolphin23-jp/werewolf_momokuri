@@ -20,3 +20,6 @@ integrated = ContextVar("phase40", default=True)
 
 # One release for the public commitment ledger and shared rollout actions.
 coordinated = ContextVar("phase43", default=True)
+
+# New journal scheduler. Historical batch benchmarks keep their old turn order.
+debating = ContextVar("phase47", default=False)

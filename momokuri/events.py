@@ -140,6 +140,17 @@ class Dialogue:
 
 
 @dataclass(frozen=True)
+class Argument:
+    """A public comparison. Neither an order nor a voting promise."""
+    kind: str
+    target: int
+    alternative: int
+    probe: int | None = None
+    reply_to: int | None = None
+    witness: int | None = None
+
+
+@dataclass(frozen=True)
 class Speech:
     day: int
     actor: int
@@ -152,6 +163,7 @@ class Speech:
     trust: int | None = None  # Explicit public endorsement, never a private score.
     cites: tuple[int, int] | None = None  # Day and one-based speech number of a questioned proposal.
     dialogue: Dialogue | None = None
+    argument: Argument | None = None
 
 
 @dataclass(frozen=True)

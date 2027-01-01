@@ -7,6 +7,7 @@ from enum import StrEnum, auto
 from math import sqrt
 from random import Random
 
+from . import debate
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner, staged_votes
@@ -482,6 +483,10 @@ def decide(
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
     if readings and role in VILLAGE and view.round == 1 and not (plan or certain or advice.joint is not None):
+        for target, amount in debate.adjustment(view, belief).items():
+            priority[target] += amount
+            adjustments += (Adjustment(target, "debate", amount,
+                f"議論で示された進行を自分の内訳で再評価。席{target}を先にする利点 {amount:+.3f}。"),)
         for target, amount in recommendations(readings).items():
             if target in targets and amount:
                 priority[target] += amount
@@ -540,6 +545,11 @@ def decide(
             focus = frozenset({agreement})
             adjustments += (Adjustment(agreement, "agreement", 0,
                 f"昼に引き受けた席{agreement}への能力行使を優先。"),)
+    if kind is Move.DIVINE and not protocol and agreement is None:
+        for target, amount in debate.night_adjustment(view, belief).items():
+            priority[target] += amount
+            adjustments += (Adjustment(target, "debate", amount,
+                f"昼の進行案が成立。席{target}の判定で得られる情報を考慮。"),)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),

@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from random import Random
 
+from . import debate
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
@@ -17,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import coordinated, integrated, research
+from .version import debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -25,7 +26,10 @@ from .voices import voice
 
 
 def _event(item):
-    return {"type": type(item).__name__.lower(), **asdict(item)}
+    data = {"type": type(item).__name__.lower(), **asdict(item)}
+    if isinstance(item, Speech) and item.argument is None:
+        data.pop("argument")  # Preserve old public checksums.
+    return data
 
 
 def public_log(events, human):
@@ -62,10 +66,13 @@ class Session:
         self._done = self._reacted = False
         self._decisions = []
         self._plans = []
+        self._reviewed_day = None
+        self._debate_checked = None
         self._opening = False
         self._policy = policy.get()
         self._trends = trends.get()
         self._lines = []
+        self._debating = debating.get()
         self._coordinated = coordinated.get()
         self._research = research.get()
         self._snapshot = self._study = None
@@ -119,6 +126,9 @@ class Session:
             "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
         }
 
+        if self._debating and g.phase is Phase.DAY and self.human in g.alive:
+            v = self._ai_view(self.human)
+            state["arguments"] = [debate.render(v, a) for a in debate.choices(v)]
         if self._coordinated:
             state["commitments"] = ledger(view.events, view.day).summary()
             if review is not None:
@@ -187,6 +197,14 @@ class Session:
         elif kind == "claim":
             g.claim(actor, Claim(Role(action.get("role")), action.get("night"), action.get("target"),
                                  action.get("is_wolf"), action.get("retract", False)))
+        elif kind == "argue" and self._debating:
+            v = self._ai_view(actor)
+            options = debate.choices(v)
+            index = action.get("index")
+            if type(index) is not int or index not in range(len(options)):
+                raise ValueError("進行案を選び直してください。")
+            a = options[index]
+            g._say(actor, debate.render(v, a), argument=a)
         elif kind == "nominate":
             target = action.get("target")
             g.nominate(actor, target, text or f"席{target}を吊りたい。", trust=action.get("trust"))
@@ -243,10 +261,34 @@ class Session:
             reply = propose_rebuttal(v)
             if reply is not None:
                 return g.rebut(v.seat, reply, recall=True)
+        if self._debating and views and not council(views[0]):
+            if self._reviewed_day != g.day:
+                self._reviewed_day = g.day
+                if observation := debate.retrospective(views[0]):
+                    return g.speak(views[0].seat, observation)
+            # Don't rescore every listener on ordinary chatter once this
+            # exchange is finished. Reopen on new claims or human input.
+            speeches = ledger(views[0].events, g.day).speeches
+            key = (g.day, len([e for e in speeches if e.argument or e.claim or e.actor == self.human]))
+            if self._debate_checked != key:
+                for v in views:
+                    a = debate.turn(v)
+                    if a:
+                        return g._say(v.seat, debate.statement(v, a), argument=a)
+                if any(e.argument for e in speeches):
+                    self._debate_checked = key
         for v in views:
             plan = propose_plan(v)
             if plan is None:
                 continue
+            if self._debating and not plan.reason:
+                # Do not immediately follow an argued preference with a conflicting
+                # bare nomination. New evidence or a direct challenge may supersede it.
+                previous = next((e for e in reversed(v.events) if isinstance(e, Speech)
+                                 and e.day == v.day and (e.claim or (e.actor == v.seat and e.argument))), None)
+                if (previous and previous.argument and previous.argument.kind != "question"
+                        and previous.argument.target != plan.target and not plan.cites):
+                    continue
             if plan.reason:
                 g.challenge(v.seat, plan.reason, recall=True)
             else:

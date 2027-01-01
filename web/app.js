@@ -189,6 +189,7 @@ function help(){
  ${btn('guide',icon('book')+'役職と勝利条件','dark wide')}
  <h3>夜と初日犠牲者</h3><p>初日の襲撃先は村長です。村長は人狼以外のどの役職にもなり、生存・蘇生時はAIとして行動します。狼同士は夜だけ相談できます。</p>
  <h3>議論と投票</h3><p>「次へ」でAIが発言します。自動進行はいつでも停止できます。昼は仮想12時間。発言で時間が進み、同票なら再投票し、初回を含む4回目も同票なら引き分けます。</p>
+ <h3>進行の議論</h3><p>朝の申告や提案から争点が生まれると、「質問・依頼」に「進行を議論する」が現れます。理由を選んで提案し、「次へ」で他の席の反応を聞きましょう。投票宣言は別に伝えます。</p>
  <h3>話しかける</h3><p>「質問・依頼」から選ぶか、「レオン、リリィをどう思う？」「席4、席5を占って」「なぜ？」などと送ります。疑いや支持、対案などを文型に沿って読み取ります。認識できない文章もログに残ります。役職や判定の宣言は「CO」から行います。</p>
  <h3>投票をたどる</h3><p>3日目から「レオン、昨日の投票理由は？」と聞けます。直前の提案には「根拠は？」「私もその人に入れる」と返せます。AIの判断傾向は入村前に顔を押して確認できます。</p>
  <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。発言の返信番号から元の発言を確認できます。</p>
@@ -202,8 +203,8 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
- const reply=e.dialogue?.reply_to||e.rebuttal?.reply_to;
+ const tags=e.argument?(e.argument.kind==='question'?'争点':'進行案'):e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const reply=e.argument?.reply_to||e.dialogue?.reply_to||e.rebuttal?.reply_to;
  const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
   ${btn('info:'+e.actor,avatars(e.actor),'tiny-face','aria-label="'+names[e.actor]+'"')}
@@ -458,7 +459,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -469,7 +470,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;
@@ -520,7 +521,7 @@ worker.onmessage=({data})=>{
  if(game.replay&&!prev?.replay)tab='log';
  if(action.type==='pov'&&game.pov!==null&&tab!=='thoughts')tab='private';
  if(action.type==='whisper')tab='private';
- if(action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
+ if(action.type==='argue'||action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
  if(action.type==='step'&&game.phase==='day'&&prev?.phase==='night')tab='log';
  if(blockAuto())auto=false;
  render();schedule();
@@ -576,9 +577,13 @@ function responses(){
     <select aria-label="候補を選ぶ">${seatOpts(picks)}</select><button class="light">${counter?'対案を出す':'候補を答える'}</button></form>`:''}</div>`;
  }).join('');
 }
+function debateForm(){
+ const rows=game.arguments.map((text,i)=>btn('argue:'+i,label(text),'wide light argument')).join('');
+ modal('進行を議論する','<p>発言したい案を選んでください。投票宣言や夜の依頼とは別に、理由を添えて二つの進行を比べます。</p>'+rows);
+}
 function askForm(i=null){
  const others=game.targets;
- modal('質問・依頼',(game.commitments?btn('pledges','今日の宣言と約束','light wide'):'')+responses()+`<form id="request">
+ modal('質問・依頼',(game.arguments?.length?btn('debate','進行を議論する','dark wide'):'')+(game.commitments?btn('pledges','今日の宣言と約束','light wide'):'')+responses()+`<form id="request">
  <label for="topic">話したいこと</label><select id="topic">
  ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',...(game.day>=3&&journal.format!=='momokuri-11.1'?{ballot:'質問　昨日の投票理由は？'}:{}),suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
  ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
@@ -711,6 +716,8 @@ document.addEventListener('click',event=>{
   case 'claim':claimForm();break;
   case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
   case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
+  case 'debate':debateForm();break;
+  case 'argue':send({type:'argue',index:i});break;
   case 'pledges':showCommitments();break;
   case 'reply':send({type:'speak',text:v});break;
   case 'write':draft='#'+v+' 回答 ';$('text').value=draft;$('text').focus();break;

@@ -275,3 +275,5 @@ nav .resume{color:#1c263c;background:#ffdf9f}
 .relations th,.relations td{padding:5px 2px;border-bottom:1px solid var(--rule)}
 .relations th:first-child{text-align:left}
 .relations thead{background:#eee9f6;color:#463968}
+
+dialog button.argument{white-space:normal;line-height:1.65;text-align:left;justify-content:flex-start;padding:12px 15px}

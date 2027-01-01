@@ -2,7 +2,7 @@
 
 import json
 
-from momokuri.record import Record, FORMAT, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21
+from momokuri.record import Record, FORMAT, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21
 from momokuri.dialogue import parse_dialogue, _render
 
 _record = None
@@ -15,7 +15,7 @@ def dispatch(raw, progress=None):
     if kind == "interpret":
         # Read-only feedback. No action, bookmark or effect on the clock.
         preview = {}
-        if _record and _record.version in (FORMAT, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21):
+        if _record and _record.version in (FORMAT, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21):
             session = _record.session
             view = session.game.view(session.human)
             try:

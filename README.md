@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 44〜47　進行案を比べる
+
+昼の「質問・依頼」→「進行を議論する」から、理由を選んで議論に参加できます。[進行案の作り方、検証手順、制約](docs/phase47.md)
+
 ## Phase 42・43　宣言と協力行動
 
 [宣言・撤回の操作、先読みの適用範囲、対局の分岐比較](docs/phase43.md)
