@@ -7,7 +7,7 @@ from enum import StrEnum, auto
 from math import sqrt
 from random import Random
 
-from . import debate
+from . import debate, judgment
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner, staged_votes
@@ -20,7 +20,7 @@ from .outcome import Preference
 from .perspective import Perspective, perspective
 from .positions import targets_by_actor
 from .roles import Role
-from .version import advanced, integrated, legacy, modern
+from .version import judging, advanced, integrated, legacy, modern
 from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
@@ -81,6 +81,8 @@ class Decision:
     memory: VoteMemory | None = None
     readings: tuple[Reading, ...] = ()
     pledged: bool = False
+    judgments: tuple[judgment.Assessment, ...] = ()
+    without_argument_weight: int | None = None
 
     @property
     def target(self) -> int | None:
@@ -482,8 +484,14 @@ def decide(
     readings = _understand(view, belief, board) if advice else ()
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
+    rows, changes = (), {}
     if readings and role in VILLAGE and view.round == 1 and not (plan or certain or advice.joint is not None):
-        for target, amount in debate.adjustment(view, belief).items():
+        if judging.get() and (turns := debate._turns(view)):
+            rows = judgment.evaluate(view, belief, debate.routes(view, belief), turns)
+            changes = judgment.priorities(rows)
+        else:
+            changes = debate.adjustment(view, belief)
+        for target, amount in changes.items():
             priority[target] += amount
             adjustments += (Adjustment(target, "debate", amount,
                 f"議論で示された進行を自分の内訳で再評価。席{target}を先にする利点 {amount:+.3f}。"),)
@@ -574,6 +582,15 @@ def decide(
         if len(best) >= budget or not any(_needs_more(best, results[t]) for t in viable):
             break
         batch = len(best)
+    # Isolate only the direct priority effect. Both rankings see exactly
+    # the same discussion, legal set, simulations and random tie-break.
+    baseline = None
+    if rows:
+        paired = Random(0)
+        paired.setstate(rng.getstate())
+        neutral = {t: value - changes.get(t, 0.) for t, value in priority.items()}
+        baseline = _rank(results, neutral, paired, plan=plan, declared=declared, avoid=avoid,
+                         focus=focus, promise=promise)[0][0].target
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
     memory = None
@@ -594,4 +611,4 @@ def decide(
         memory = remember(view, ranking[0].target, criterion, ranking, avoid, plan)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
-                    belief.lines, board, adjustments, memory, readings, pledged)
+                    belief.lines, board, adjustments, memory, readings, pledged, rows, baseline)

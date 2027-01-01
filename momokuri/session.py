@@ -3,7 +3,7 @@
 from dataclasses import asdict, replace
 from random import Random
 
-from . import debate
+from . import debate, judgment
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import debating, coordinated, integrated, research
+from .version import judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -271,7 +271,14 @@ class Session:
             speeches = ledger(views[0].events, g.day).speeches
             key = (g.day, len([e for e in speeches if e.argument or e.claim or e.actor == self.human]))
             if self._debate_checked != key:
-                for v in views:
+                speakers = views
+                if judging.get():
+                    last = next((e for e in reversed(speeches) if e.argument), None)
+                    if last and judgment.challenge(views[0], last):
+                        # Give independent listeners the floor before the two beneficiaries.
+                        pair = last.argument.target, last.argument.alternative
+                        speakers = sorted(views, key=lambda v: v.seat in pair)
+                for v in speakers:
                     a = debate.turn(v)
                     if a:
                         return g._say(v.seat, debate.statement(v, a), argument=a)
@@ -286,7 +293,7 @@ class Session:
                 # bare nomination. New evidence or a direct challenge may supersede it.
                 previous = next((e for e in reversed(v.events) if isinstance(e, Speech)
                                  and e.day == v.day and (e.claim or (e.actor == v.seat and e.argument))), None)
-                if (previous and previous.argument and previous.argument.kind != "question"
+                if (previous and previous.argument and previous.argument.kind not in ("question", "challenge")
                         and previous.argument.target != plan.target and not plan.cites):
                     continue
             if plan.reason:
@@ -358,6 +365,8 @@ class Session:
                 "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
                 "target": target, "preferred": choice.target, "samples": choice.samples,
                 **({"memory": asdict(choice.memory)} if choice.memory else {}),
+                **({"judgments": [asdict(row) for row in choice.judgments],
+                    "without_argument_weight": choice.without_argument_weight} if choice.judgments else {}),
                 **({"social": {"pledged": choice.pledged,
                                "others": [r.summary() for r in choice.readings]}}
                    if choice.readings else {}),

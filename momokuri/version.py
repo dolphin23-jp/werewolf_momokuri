@@ -23,3 +23,5 @@ coordinated = ContextVar("phase43", default=True)
 
 # New journal scheduler. Historical batch benchmarks keep their old turn order.
 debating = ContextVar("phase47", default=False)
+
+judging = ContextVar("phase50", default=False)

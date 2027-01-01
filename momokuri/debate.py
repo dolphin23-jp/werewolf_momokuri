@@ -8,6 +8,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import log2
 
+from . import judgment
+from .version import judging
 from .claims import NAMES, records
 from .events import Argument, Ballot, Speech
 from .inference import infer
@@ -149,8 +151,12 @@ def choices(view):
     if not pair:
         return []
     board = _board(public(view))
-    return [a for t, other in (pair, pair[::-1]) if t != view.seat
-            for a in reasons(view, t, other, board, n)]
+    options = [a for t, other in (pair, pair[::-1]) if t != view.seat
+               for a in reasons(view, t, other, board, n)]
+    if (judging.get() and n and view.seat == view.participant and previous.actor != view.seat
+            and judgment.challenge(view, previous)):
+        options.append(Argument("challenge", *pair, reply_to=n))
+    return options
 
 
 def reasons(view, t, other, board, ref):
@@ -169,6 +175,8 @@ def reasons(view, t, other, board, ref):
 
 
 def render(view, a):
+    if a.kind == "challenge":
+        return judgment.challenge(view, _turns(view)[-1][1])
     t, other = a.target, a.alternative
     stories = records(view.events)
     reports = _reports(stories, other if a.kind == "question" else t)
@@ -235,6 +243,15 @@ def _prefer(view, options, belief):
         return {"verify": t.reading, "preserve": other.loss-t.loss,
                 "inspect": .45*t.scan, "delay": other.fox_risk-t.fox_risk,
                 "pressure": .2*t.removal}.get(a.kind, 0.)
+    if judging.get():
+        audience = _board(public(view))
+        # Evaluate silence against arguing for the best order. Do not pivot
+        # to an inferior execution merely because it is easier to defend.
+        best = max(map(score, eligible))
+        feasible = [(judgment.speech_merit(view, a, board, audience), a)
+                    for a in eligible if score(a) == best]
+        quality, chosen = max(feasible, key=lambda pair: (pair[0], merit(pair[1])))
+        return chosen if quality > 0 else None
     return max(eligible, key=lambda a: (score(a), merit(a)))
 
 
@@ -251,7 +268,7 @@ def turn(view):
         if view.participant in dict(ledger(view.events, view.day).votes):
             return Argument("question", first, second)
         return _prefer(view, choices(view), infer(view))
-    _, last = turns[-1]
+    last_number, last = turns[-1]
     if last.actor == view.seat:
         return None
     if len(turns) >= 3 and last.argument.kind != "question" and not any(e.actor == view.participant for _, e in turns[-2:]):
@@ -261,7 +278,14 @@ def turn(view):
     # A speaker can defend their own view, but must address the next premise.
     if any(e.actor == view.seat and e.argument.kind != "question" for _, e in turns):
         return None
-    chosen = _prefer(view, options, infer(view))
+    belief = infer(view)
+    if judging.get() and last.argument.kind not in ("challenge", "question"):
+        objection = judgment.challenge(view, last)
+        if objection and view.seat not in (last.argument.target, last.argument.alternative):
+            assessment = judgment.assess(view, belief, routes(view, belief), last_number, last)
+            if not assessment.delta:
+                return Argument("challenge", last.argument.target, last.argument.alternative, reply_to=last_number)
+    chosen = _prefer(view, options, belief)
     if not chosen:
         return None
     a = last.argument
@@ -272,9 +296,14 @@ def turn(view):
 
 def statement(view, a):
     turns = _turns(view)
-    if not turns or a.kind == "question" or turns[-1][1].argument.kind == "question":
+    if a.kind == "challenge":
         return render(view, a)
-    prev = turns[-1][1].argument
+    if not turns or a.kind == "question" or turns[-1][1].argument.kind in ("question", "challenge"):
+        return render(view, a)
+    previous = turns[-1][1]
+    prev = previous.argument
+    if judging.get() and previous.actor == prev.alternative and a.target != prev.target:
+        return f"席{previous.actor}には自分を残す利点もある。別の根拠で考えよう。" + render(view, a)
     if a.target == prev.target:
         return "順番は賛成。" + render(view, a)
     stories = records(view.events)
@@ -304,6 +333,9 @@ def statement(view, a):
 def adjustment(view, belief, board=None):
     """Re-evaluate only articulated premises. Repetition never accumulates."""
     turns = _turns(view)
+    if judging.get() and turns:
+        rows = judgment.evaluate(view, belief, board or routes(view, belief), turns)
+        return judgment.priorities(rows)
     if not any(e.argument.kind not in ("pressure", "question") for _, e in turns):
         return {}
     if board is None:
@@ -345,11 +377,16 @@ def night_adjustment(view, belief):
     if executed is None:
         return {}
     result = {}
-    latest = {e.actor: e.argument for _, e in _turns(view)}
+    latest = {e.actor: (n, e.argument) for n, e in _turns(view)
+              if not judging.get() or e.argument.kind not in ("question", "challenge")}
     claims = records(view.events).get(view.seat, ())
     if not claims or claims[-1].role is not R.SEER:
         return result
-    for a in latest.values():
+    for n, a in latest.values():
+        if judging.get() and any(e.actor == view.seat and e.claim and (
+                e.claim.retract or e.claim.role is not R.SEER or e.claim.target == a.probe)
+                for e in ledger(view.events, view.day).speeches[n:]):
+            continue
         if (a.kind == "inspect" and a.witness == view.seat and a.target == executed
                 and a.probe in view.alive and (gain := scan_value(belief, a)) > 0):
             result[a.probe] = .25*gain
