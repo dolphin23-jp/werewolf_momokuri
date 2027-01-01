@@ -43,11 +43,13 @@ def _compatible(
     return mask
 
 
-def testimony(idx: RosterIndex, view: View) -> list[tuple[int, int]]:
-    """Return (mask, points) factors. Never remove a candidate based on speech."""
+def testimony(
+    idx: RosterIndex, view: View,
+) -> tuple[list[tuple[int, int]], dict[int, int]]:
+    """Return soft weights and worlds consistent with each speaker's full story."""
     ledger = records(view.events)
     if not ledger:
-        return []
+        return [], {}
     nights = {}
     alive, executed = frozenset(range(10)), None
     for event in view.events:
@@ -68,6 +70,8 @@ def testimony(idx: RosterIndex, view: View) -> list[tuple[int, int]]:
 
     factors = []
     multiple = []
+    support = {}
+    seers = []
     for actor, claims in ledger.items():
         if actor == view.seat:
             continue  # Never persuade yourself with a bluff.
@@ -88,13 +92,35 @@ def testimony(idx: RosterIndex, view: View) -> list[tuple[int, int]]:
         # One source, one credibility bonus. A black result makes a more
         # specific prediction than a white one. Do not stack repeated reports.
         strength = 4 + bool(reported) + 2 * any(c.is_wolf for c in claims)
+        support[actor] = honest
         factors.append((honest, strength))
         if role in (Role.SEER, Role.MEDIUM, Role.HUNTER, Role.MAGICIAN):
             bluffer = (idx.mask(actor, Role.WOLF) | idx.mask(actor, Role.SPY)
                        | idx.mask(actor, Role.MADMAN) | idx.mask(actor, Role.FOX))
             factors.append((bluffer, 1))
+        if role is Role.SEER:
+            # A full fake seer diary is more likely from an adversary than
+            # from an ordinary villager. Keep room for village bluffs.
+            factors.append((honest | bluffer, 2))
+            strength += 2
+            wolf = idx.mask(actor, Role.WOLF)
+            seers.append(wolf)
+            # An early white from a fake seer can be cover. It does not
+            # clear the target, nor does a black preclude an allied pair.
+            for claim in claims:
+                if claim.night == 1 and claim.is_wolf is False:
+                    factors.append((wolf & idx.mask(claim.target, Role.WOLF), 1))
+                    break
         if honest and (view.variant, role) in (("A", Role.SEER), ("F", Role.HUNTER)):
             multiple.append((honest, strength, reported))
+
+    # Usually only one wolf takes the seer cover. This is a tendency,
+    # never a hard rule, and a second genuine seer remains possible in A.
+    if len(seers) > 1:
+        both = 0
+        for a, b in combinations(seers, 2):
+            both |= a & b
+        factors.append((both, -3))
 
     # Both seers in A (or both hunters in F) may hold the claimed cards,
     # yet their two reports together may fail to explain the curse or save.
@@ -105,4 +131,4 @@ def testimony(idx: RosterIndex, view: View) -> list[tuple[int, int]]:
             conflict |= (a & b) & ~compatible(night, left[night], right[night])
         if conflict:
             factors.append((conflict, -min(pa, pb)))
-    return factors
+    return factors, support

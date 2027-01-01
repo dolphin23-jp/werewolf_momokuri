@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from math import fsum, log2
 from random import Random
 
-from ._constraints import counts, night_mask, status_mask
+from ._constraints import among, counts, night_mask, status_mask
 from ._rosters import RosterIndex, index
 from ._testimony import testimony
 from .events import Ability, Action, Ballot, Dawn, View, Whisper
@@ -56,6 +56,18 @@ def _select(bits: int, rank: int) -> int:
 
 
 @dataclass(frozen=True)
+class ExecutionRisk:
+    """Posterior risk of an immediate fox victory if this seat is executed."""
+
+    last_wolf: float
+    parity: float
+
+    @property
+    def fox_win(self) -> float:
+        return min(1.0, self.last_wolf + self.parity)
+
+
+@dataclass(frozen=True)
 class Belief:
     """Feasibility is independent of prior probabilities and soft evidence."""
 
@@ -65,6 +77,34 @@ class Belief:
     _index: RosterIndex = field(repr=False)
     _possible: int = field(repr=False)
     _groups: tuple[tuple[int, float], ...] = field(repr=False)
+    _support: tuple[tuple[int, int], ...] = field(repr=False)
+
+    def credibility(self) -> dict[int, float]:
+        """Mass compatible with each other speaker's card and entire active story."""
+        return {actor: self._mass(mask) for actor, mask in self._support}
+
+    def execution_risks(self) -> dict[int, ExecutionRisk]:
+        """Evaluate each hypothetical execution on the same weighted rosters.
+
+        Only a living fox can win. It wins when the last wolf dies or when
+        removing a human leaves an equal number of wolves and humans.
+        """
+        idx = self._index
+        fox = among(idx, self.alive, Role.FOX) & self._possible
+        if not fox:
+            return dict.fromkeys(self.alive, ExecutionRisk(0.0, 0.0))
+        wolves = counts(idx, self.alive, Role.WOLF)
+        last = wolves[1] & fox if len(wolves) > 1 else 0
+        at_parity = 0
+        for k, worlds in enumerate(wolves):
+            if k and len(self.alive) == 2 * k + 2:
+                at_parity = worlds & fox
+        risks = {}
+        for target in self.alive:
+            wolf = idx.mask(target, Role.WOLF)
+            human = ~(wolf | idx.mask(target, Role.FOX))
+            risks[target] = ExecutionRisk(self._mass(last & wolf), self._mass(at_parity & human))
+        return risks
 
     def allows(self, assignment: Mapping[int, Role]) -> bool:
         return bool(self._possible & _matches(self._index, assignment))
@@ -73,6 +113,8 @@ class Belief:
         return frozenset(r for r in Role if self._possible & self._index.mask(seat, r))
 
     def _mass(self, mask: int) -> float:
+        if not mask:
+            return 0.0
         mass = fsum((bits & mask).bit_count() * weight for bits, weight in self._groups)
         return min(1.0, mass)
 
@@ -133,7 +175,10 @@ def _weighted_groups(
             continue
         updated = {}
         for score, bits in scores.items():
-            for shift, part in ((0, bits & ~matches), (points, bits & matches)):
+            # Both parts are subsets of a positive bitset. Avoid rebuilding
+            # an unbounded negative complement for every score bucket.
+            subset = bits & matches
+            for shift, part in ((0, bits ^ subset), (points, subset)):
                 if part:
                     key = score + shift
                     updated[key] = updated.get(key, 0) | part
@@ -232,6 +277,6 @@ def infer(
         apply(status_mask(idx, alive, side), f"day {event.day} after {type(event).__name__}")
     if orders or alive != view.alive:
         raise Contradiction("unmatched night actions or inconsistent living seats")
-    reports = testimony(idx, view) if use_claims else []
+    reports, support = testimony(idx, view) if use_claims else ([], {})
     groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports)
-    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups)
+    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups, tuple(support.items()))

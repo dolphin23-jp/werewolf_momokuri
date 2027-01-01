@@ -8,8 +8,10 @@ from math import sqrt
 from random import Random
 
 from ._forecast import Forecast, Signals, Suspects
+from ._tactics import FoxPlan, fox_plan
+from ._wolf import accused_partner
 from .events import Phase, View
-from .inference import Belief, Evidence, infer
+from .inference import Belief, Evidence, ExecutionRisk, infer
 from .outcome import Preference
 from .roles import Role
 
@@ -43,6 +45,9 @@ class Decision:
     samples: int
     rosters: int
     criterion: str
+    risks: tuple[tuple[int, ExecutionRisk], ...] = ()
+    credibility: tuple[tuple[int, float], ...] = ()
+    plan: FoxPlan | None = None
 
     @property
     def target(self) -> int | None:
@@ -72,12 +77,12 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
 
 def _priorities(
     view: View, role: Role, belief: Belief, kind: Move, targets: list[int | None],
+    risks: dict[int, ExecutionRisk], plan: FoxPlan | None, trust: dict[int, float],
 ) -> dict[int | None, float]:
     """Tactical preferences for statistically close moves, from this seat alone."""
-    wolves = belief.living_counts(Role.WOLF)
-    last = wolves.get(1, 0)
     fox_alive = belief.living_counts(Role.FOX).get(1, 0)
-    urgency = last * fox_alive
+    partner = accused_partner(view) if kind is Move.VOTE else None
+    urgency = sum(risk.last_wolf for risk in risks.values())
     result = {}
     for target in targets:
         if target is None:
@@ -93,30 +98,35 @@ def _priorities(
             if view.day == 1 and target == 0:
                 value = fox
         elif kind is Move.ATTACK:
-            value = power - helper - fox
+            value = power - helper - fox + 0.5 * trust.get(target, 0)
         elif kind is Move.GUARD:
-            value = power - wolf - fox - helper
+            value = power - wolf - fox - helper + 0.5 * trust.get(target, 0)
         elif kind is Move.REVIVE:
             rate = view.rules.first_revival_rate if target == 0 else view.rules.revival_rate
             value = rate * (1 + power - 2 * (wolf + fox + helper))
         elif kind is Move.DEPART:
             value = 1 - 2 * fox_alive
         elif role in (Role.WOLF, Role.SPY, Role.MADMAN):
-            value = fox - wolf + 0.25 * power
+            value = fox - wolf + 0.25 * power - risks[target].fox_win
+            if target == partner:
+                value += 2.0  # Follow the public sacrifice when the outcomes are close.
         elif role in (Role.BAT, Role.FOX):
             value = wolf
         elif role is Role.SLAVE and p[Role.NOBLE] and len(view.alive) > 3:
             value = 2.0
         else:
-            value = wolf * (1 - 2 * urgency) + fox * (1 + urgency)
+            value = wolf + fox * (1 + urgency) - 2 * risks[target].fox_win
+        if plan and target == plan.target:
+            value += 1.0
         result[target] = value
     return result
 
 
 def _close(
     a: list[Preference | None], b: list[Preference | None], preference: Preference,
+    *, errors: float = 1.0,
 ) -> bool:
-    """Is the difference within one estimated paired standard error?
+    """Is the difference within the specified number of paired standard errors?
 
     Only simulations where the moves had different results contribute to the
     variance. A move with no observed way to win cannot displace one with a win.
@@ -129,13 +139,13 @@ def _close(
         return False
     changed = sum((x is preference) != (y is preference) for x, y in zip(a, b))
     gap = abs(wins - other)
-    return gap <= sqrt(max(0, (n * changed - gap * gap) / (n - 1)))
+    return gap <= errors * sqrt(max(0, (n * changed - gap * gap) / (n - 1)))
 
 
 def _rank(
     results: dict[int | None, list[Preference | None]],
     priorities: dict[int | None, float],
-    rng: Random,
+    rng: Random, *, plan: FoxPlan | None = None,
 ) -> tuple[tuple[Option, ...], str]:
     options = []
     for target, runs in results.items():
@@ -148,6 +158,16 @@ def _rank(
         ))
     rng.shuffle(options)  # No systematic preference for the lowest seat number.
     options.sort(key=lambda o: (o.win, o.draw, o.team, o.priority), reverse=True)
+    # A handful of simulated draws should not trump an exact, large risk
+    # of ending the game for the fox. Apply only on the opening ballot,
+    # when the alternative is competitive for actual individual wins.
+    if plan is not None:
+        alternative = next(o for o in options if o.target == plan.target)
+        first = options[0]
+        if (alternative.win > 0 and first.win - alternative.win <= 0.10
+                and _close(results[first.target], results[plan.target], Preference.WIN, errors=2)):
+            options.remove(alternative)
+            return (alternative, *options), "fox_risk"
     finalists = options
     criterion = "forced"
     for outcome in (Preference.WIN, Preference.DRAW, Preference.TEAM):
@@ -188,11 +208,18 @@ def decide(
         return None
     kind, targets = options
     belief = infer(view, evidence=evidence)
-    priority = _priorities(view, role, belief, kind, targets)
+    trust = belief.credibility()
+    risks = belief.execution_risks() if kind is Move.VOTE else {}
+    plan = None
+    if risks and role not in (Role.FOX, Role.BAT):
+        plan = fox_plan(belief, voter=view.seat, risks=risks)
     signals = Signals.from_view(view)
+    power_trust = {i: score for i, score in trust.items() if i in signals.powers}
+    priority = _priorities(view, role, belief, kind, targets, risks, plan, power_trust)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
+        plan,
     )
     rng = Random(f"{seed}:{view.seat}:{view.day}:{view.round}:{kind.value}")
     results = {t: [] for t in targets}
@@ -214,5 +241,6 @@ def decide(
         ):
             break
         batch = len(best)
-    ranking, criterion = _rank(results, priority, rng)
-    return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion)
+    ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None)
+    return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
+                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan)

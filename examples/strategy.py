@@ -56,18 +56,29 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
         Move.DIVINE: "占い", Move.DEPART: "任務", Move.REVIVE: "蘇生",
     }
     criteria = {
+        "fox_risk": "最後の狼を残して狐を優先",
         "forced": "選択肢は1つ", "win": "個人勝利", "draw": "引き分け",
         "team": "所属陣営の勝利", "priority": "役職別の優先度", "tie": "同等の候補",
     }
     when = f"第{view.round}回" if decision.kind is Move.VOTE else "夜の"
     yield (f"{view.day}日目 {when}{names[decision.kind]}　内訳{decision.rosters:,}通り　"
            f"各{decision.samples}試行　判断基準は{criteria[decision.criterion]}")
+    if decision.credibility:
+        yield "  申告と全報告が成立する確率　" + "　".join(
+            f"席{i} {score:.1%}" for i, score in decision.credibility
+        )
+    if decision.plan:
+        yield f"  狐警戒　席{decision.plan.hold}を残し、席{decision.plan.target}を優先候補に"
+    risks = dict(decision.risks)
     for i, opt in enumerate(decision.ranking):
         if decision.kind is Move.DEPART:
             label = "残留" if opt.target is None else "離脱"
         else:
             label = "見送り" if opt.target is None else f"席{opt.target}"
         marker = "◎" if i == 0 else "　"
+        if opt.target in risks and view.variant != "B":
+            risk = risks[opt.target]
+            label += f"（処刑で即狐勝ち {risk.fox_win:.1%}、うち最後の狼 {risk.last_wolf:.1%}）"
         yield (f"{marker}{label}　個人勝利 {opt.win:.1%}　引き分け {opt.draw:.1%}　"
                f"陣営のみ勝利 {opt.team:.1%}　敗北 {opt.loss:.1%}　未決着 {opt.unfinished:.1%}")
 

@@ -1,11 +1,14 @@
 """Play continuations inside one hypothetical deal, never on the live Game."""
 
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import lru_cache
 from random import Random
 
+from ._tactics import MIN_CREDIBILITY, FoxPlan, fox_plan
 from .claims import active_claims, black_reports
 from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View
+from .inference import infer
 from .night import resolve
 from .outcome import Preference, evaluate
 from .roles import Role
@@ -21,6 +24,7 @@ class Suspects:
 
     wolves: frozenset[int] = frozenset()
     foxes: frozenset[int] = frozenset()
+    plan: FoxPlan | None = None
 
 
 @dataclass(frozen=True)
@@ -30,9 +34,19 @@ class Signals:
     powers: frozenset[int] = frozenset()
     accused: frozenset[int] = frozenset()
     nominations: tuple[int | None, ...] = (None,) * 10
+    credible: frozenset[int] = frozenset()
+    plan: FoxPlan | None = None
+    credible_black: frozenset[int] = frozenset()
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
+        public = replace(view, seat=None, known_roles=(), private=(), own_vote=None,
+                         requested_silence=False)
+        return cls._public(public)
+
+    @classmethod
+    @lru_cache(maxsize=32)
+    def _public(cls, view: View) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
@@ -41,7 +55,20 @@ class Signals:
         for event in view.events:
             if isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
                 votes[event.actor] = event.nomination
-        return cls(powers, frozenset(black_reports(view.events)), tuple(votes))
+        reports = black_reports(view.events)
+        if not powers and not reports:
+            return cls(nominations=tuple(votes))
+        belief = infer(view)
+        trusted = frozenset(i for i, score in belief.credibility().items() if score >= MIN_CREDIBILITY)
+        # Weak or disproved stories still generate discussion. They no
+        # longer attract automatic votes or a simulated hunter's protection.
+        accused = frozenset(i for i, actors in reports.items() if actors & trusted)
+        plan = fox_plan(belief) if view.day >= 3 and view.variant != "B" else None
+        return cls(powers, frozenset(reports), tuple(votes), trusted, plan, accused)
+
+    @property
+    def likely_targets(self) -> frozenset[int]:
+        return self.powers & self.credible
 
 
 class Forecast:
@@ -90,7 +117,12 @@ class Forecast:
     def _vote(self, voter: int, wolves: set[int], front: set[int]) -> int:
         role = self.roles[voter]
         choices = self.alive - {voter}
+        stated = self.signals.nominations[voter] if self.day == self.start_day else None
         if role in (Role.WOLF, Role.SPY):
+            if role is Role.WOLF and stated in wolves and stated in choices:
+                # A wolf who publicly named a partner may follow through.
+                if self.rng.random() < 0.75:
+                    return stated
             choices -= wolves
         if self.known_fox and 0 in choices and role not in (Role.BAT, Role.FOX):
             return 0
@@ -98,6 +130,12 @@ class Forecast:
             noble = self.roles.index(Role.NOBLE)
             if noble in choices:
                 return noble
+        if self.day == self.start_day and role not in (Role.FOX, Role.BAT):
+            plan = self.suspects.plan if voter == self.seat else self.signals.plan
+            if plan and plan.target in choices:
+                choices -= {plan.hold}
+                if self.rng.random() < 0.75:
+                    return plan.target
         if voter == self.seat:
             # Preserve this seat's prior information across simulated turns.
             # A later reading takes precedence over an earlier suspicion.
@@ -114,10 +152,9 @@ class Forecast:
             if black:
                 return _pick(self.rng, black)
             choices = choices - reads.keys() or choices
-        stated = self.signals.nominations[voter]
-        if self.day == self.start_day and stated in choices and self.rng.random() < 0.75:
+        if stated in choices and self.rng.random() < 0.75:
             return stated
-        accused = self.signals.accused & choices
+        accused = self.signals.credible_black & choices
         if accused and self.rng.random() < 0.55:
             return _pick(self.rng, accused)
         # Favour likely contenders without assuming the private votes are known.
@@ -170,7 +207,7 @@ class Forecast:
                 targets -= {0}
             if self.seat in wolves:
                 targets = targets - self.suspects.foxes or targets
-            claimed = targets & self.signals.powers
+            claimed = targets & self.signals.likely_targets
             if claimed and rng.random() < 0.6:
                 targets = claimed
             # A player with few votes is harder to remove during the day.
@@ -199,7 +236,7 @@ class Forecast:
                 if seat == self.seat:
                     safe = others - self.suspects.wolves - self.suspects.foxes
                     others = safe or others
-                claimed = others & self.signals.powers
+                claimed = others & self.signals.likely_targets
                 if seat != actor and claimed and rng.random() < 0.6:
                     others = claimed
                 guards[seat] = choice if seat == actor else _pick(rng, others)

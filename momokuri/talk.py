@@ -4,6 +4,8 @@ from collections import Counter
 from dataclasses import replace
 from random import Random
 
+from ._tactics import MIN_CREDIBILITY, fox_plan
+from ._wolf import accused_partner, partner_reading
 from .claims import Claim, records
 from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View, Whisper
 from .inference import Contradiction, infer
@@ -84,6 +86,13 @@ def _bluff(view, role, history, seed):
     rng = Random(f"report:{seed}:{view.seat}:{night}")
     allies = {i for i, card in view.known_roles if card is Role.WOLF}
     tested = {c.target for c in history}
+    if role is Role.SEER and view.seat in allies:
+        if allies.intersection(targets) - tested:
+            plan = partner_reading(view, rng)
+            if plan and plausible((Action(night, ability, *plan),)):
+                return Claim(role, night, *plan)
+        # Never reverse a planned verdict just to force a report on the partner.
+        targets = [i for i in targets if i not in allies]
     rng.shuffle(targets)
     # Prefer a fresh, living target. Sometimes give a known ally a white result.
     defend = rng.random() < 0.35
@@ -171,20 +180,24 @@ def propose_nomination(view: View) -> tuple[int, str] | None:
     reads = {c.target: c.is_wolf for c in ledger.pop(seat, ()) if c.is_wolf is not None}
     reports = [(actor, c) for actor, history in ledger.items()
                for c in history if c.is_wolf is not None]
+    partner = accused_partner(view)
+    if partner is not None:
+        return partner, f"私の●の席{partner}を吊りたい。"
+    village = known[seat] not in (Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX, Role.BAT)
+    belief = None
+    if village and view.day >= 3 and view.variant != "B":
+        belief = infer(view)
+        plan = fox_plan(belief, voter=seat)
+        if plan:
+            if pressure[plan.target] >= 2:
+                return None
+            return (plan.target,
+                    f"席{plan.hold}が最後の狼かも。今日は残して、狐候補の席{plan.target}を吊りたい。")
     for actor, claim in reports:
         if actor in targets and claim.target == seat and claim.is_wolf:
             return actor, f"私に●を出した席{actor}は偽だよ。今日はここを吊りたい。"
     for target, black in reads.items():
         if black and target in targets:
-            if view.day >= 3 and known[seat] is Role.SEER:
-                belief = infer(view)
-                if (belief.living_counts(Role.WOLF).get(1, 0) > 0.7
-                        and belief.living_counts(Role.FOX).get(1, 0) > 0.7):
-                    suspects = sorted(targets - reads.keys())
-                    if not suspects:
-                        return None
-                    fox = max(suspects, key=lambda i: belief.probability({i: Role.FOX}))
-                    return fox, f"席{target}が最後の狼なら狐勝ちが怖い。先に席{fox}を疑うよ。"
             return target, f"私の●の席{target}を吊りたい。"
     for actor, claim in reports:
         if actor in targets and reads.get(claim.target) is not None and (
@@ -196,12 +209,24 @@ def propose_nomination(view: View) -> tuple[int, str] | None:
     # and avoid encouraging a village win when playing for the wolves.
     if known[seat] in (Role.WOLF, Role.MADMAN, Role.SPY):
         return None
-    candidates = [c.target for _, c in reports if c.is_wolf and c.target in targets
-                  and c.target not in reads and pressure[c.target] < 2]
+    if not reports:
+        return None
+    belief = belief or infer(view)
+    trust = belief.credibility()
+    candidates = [(actor, c.target) for actor, c in reports if c.is_wolf and c.target in targets
+                  and c.target not in reads and pressure[c.target] < 2 and trust[actor] >= MIN_CREDIBILITY]
     if candidates:
-        belief = infer(view)
-        chances = {i: belief.probability({i: Role.WOLF}) for i in candidates}
+        chances = {i: belief.probability({i: Role.WOLF}) for _, i in candidates}
         target = max(chances, key=chances.get)
         if chances[target] > 0.45:
-            return target, f"●が出た席{target}を疑っているよ。投票候補にしたい。"
+            speaker = max((actor for actor, i in candidates if i == target), key=trust.get)
+            return target, f"席{speaker}の判定を信じる。●の席{target}に投票したい。"
+    # Challenge an implausible claimant only when a wolf is a plausible
+    # explanation. A false claim alone can also mean a madman or fox.
+    rivals = [i for i, claims in ledger.items() if claims[-1].role is Role.SEER
+              and i in targets and pressure[i] < 2 and trust[i] < 0.1]
+    if rivals:
+        wolf = max(rivals, key=lambda i: belief.probability({i: Role.WOLF}))
+        if belief.probability({wolf: Role.WOLF}) > 0.45:
+            return wolf, f"席{wolf}の占い結果は信じにくい。狼の騙りを疑っているよ。"
     return None
