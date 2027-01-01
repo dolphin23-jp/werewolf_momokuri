@@ -10,7 +10,7 @@ from .events import Ballot, Phase, Speech, View
 from .inference import infer
 from .roles import Role
 from .positions import pledge, positions
-from .version import integrated
+from .version import audited, integrated
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ def perspective(view: View) -> Perspective:
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
     return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
-                             requested_silence=False, minutes=0), integrated.get())
+                             requested_silence=False, minutes=0), integrated.get(), audited.get())
 
 
 def _tilt(probability, factor):
@@ -68,7 +68,7 @@ def _tilt(probability, factor):
 
 
 @lru_cache(maxsize=48)
-def _estimate(view: View, social: bool) -> Perspective:
+def _estimate(view: View, social: bool, revised: bool) -> Perspective:
     # One public inference for the entire board. Do not cache its roster masks.
     belief = infer(view)
     living = sorted(view.alive)
@@ -82,7 +82,8 @@ def _estimate(view: View, social: bool) -> Perspective:
     ledger = records(view.events)
     reports = {a: {c.target: c.is_wolf for c in claims if c.is_wolf is not None}
                for a, claims in ledger.items()}
-    nominations, endorsed, votes = {}, {}, {}
+    nominations = {i: call.nomination for i, call in calls.items()}
+    endorsed, votes = {}, {}
     opinions = stances(view.events, view.day)
     current = False
     for event in view.events:
@@ -90,8 +91,6 @@ def _estimate(view: View, social: bool) -> Perspective:
             votes = dict(event.votes)
             current = event.day == view.day
         if isinstance(event, Speech) and event.day == view.day:
-            if event.nomination is not None:
-                nominations[event.actor] = event.nomination
             if event.trust is not None:
                 endorsed[event.actor] = event.trust
             if event.claim and event.claim.retract:

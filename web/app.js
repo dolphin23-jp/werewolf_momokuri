@@ -430,7 +430,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -439,9 +439,9 @@ function showMeaning({preview:p,serial}){
  const hint=$('interpret');
  if(serial!==previewSerial||!hint||pending)return;
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
-  suspect:'疑いを表明',support:'信頼を表明',nominate:'吊り候補を提案',vote:'投票を依頼',
+  suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',fox:'狐の指摘',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',fox:journal?.format==='momokuri-41.1'?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;

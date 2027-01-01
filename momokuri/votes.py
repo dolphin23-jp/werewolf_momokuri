@@ -9,6 +9,8 @@ from ._rosters import RosterIndex
 from .claims import records
 from .events import Ballot, ReasonKind, Speech, VoteReason
 from .roles import Role
+from .positions import indirect
+from .version import audited
 
 
 def _leaders(tally: Counter) -> set[int]:
@@ -46,7 +48,8 @@ def _history(events: Iterable[object], use_claims: bool) -> tuple[Speech | Ballo
             history.append(event)
             end = len(history)
         elif isinstance(event, Speech) and (
-            event.nomination is not None or (use_claims and event.claim is not None)
+            (event.nomination is not None and not (audited.get() and indirect(event)))
+            or (use_claims and event.claim is not None)
         ):
             history.append(event)
     return tuple(history[:end])

@@ -7,6 +7,15 @@ from .ballot import declarations, firm
 from .claims import records
 from .events import Ballot, Dawn, DialogueKind, Phase, Speech, View
 from .roles import Role
+from .version import audited
+
+
+def _living_opening_fox(view):
+    # B can also have a surviving first seat, due to the slave substitution.
+    if audited.get() and view.variant == "B":
+        return False
+    return 0 in view.alive and any(
+        isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing for e in view.events)
 
 
 @dataclass(frozen=True)
@@ -47,8 +56,7 @@ def rally(view: View) -> Rally | None:
         return None
     if any(i in pack and e.nomination in pack and firm(e) for i, e in calls.items()):
         return None  # Do not undo a publicly committed sacrifice.
-    if 0 in view.alive and any(isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing
-                              for e in view.events):
+    if _living_opening_fox(view):
         return None  # Publicly known fox comes first.
     ledger = records(view.events)
     reports = [c for actor in pack for c in ledger.get(actor, ()) if c.role is Role.SEER]
@@ -92,8 +100,7 @@ def accepted_request(view: View, target: int) -> bool:
             or dict(view.known_roles).get(partner) is not Role.WOLF
             or target in (partner, view.seat)):
         return False
-    if target != 0 and 0 in view.alive and any(
-            isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing for e in view.events):
+    if target != 0 and _living_opening_fox(view):
         return False
     calls = declarations(view)
     request, answer = calls.get(partner), calls.get(view.seat)

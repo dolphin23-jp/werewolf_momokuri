@@ -67,6 +67,8 @@ def stances(events, day):
             result = {pair: value for pair, value in result.items() if pair[1] != e.actor}
         if e.dialogue and e.dialogue.kind in OPINIONS:
             result[e.actor, e.dialogue.target] = 1 if e.dialogue.kind is K.SUSPECT else -1
+        if e.dialogue and e.dialogue.kind is K.FOX and e.nomination is None:
+            result[e.actor, e.dialogue.target] = 1
         if e.nomination is not None:
             result.pop((e.actor, e.nomination), None)
     return result

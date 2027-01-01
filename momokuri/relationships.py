@@ -6,6 +6,7 @@ from .claims import records
 from .events import Ballot, DialogueKind as K, Phase, Speech, View
 from .positions import pledge, positions
 from .roles import Role
+from .version import audited
 
 
 @dataclass(frozen=True)
@@ -53,7 +54,7 @@ def _score(values):
 
 
 @lru_cache(maxsize=48)
-def _history(events):
+def _history(events, revised):
     """Public history only. One sample per day, speaker and signal."""
     samples = {}
     calls = {}
@@ -77,6 +78,8 @@ def _history(events):
             if e.claim and e.claim.retract:
                 samples[e.day, e.actor, "candor", None] = (-1, "役職の申告を撤回")
         elif isinstance(e, Ballot) and e.round == 1 and e.day == last_day:
+            if revised:
+                calls = positions(today, e.day)
             cast = dict(e.votes)
             for actor, call in calls.items():
                 if actor not in cast or not pledge(call):
@@ -147,10 +150,12 @@ def understand(view: View):
 def _understand(view, belief, board):
     """Reuse the exact two estimates already computed for this decision."""
     me = view.seat
-    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))))
+    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))), audited.get())
     calls = positions(view.events, view.day)
     checks = _checks(view, belief)
     trust = belief.credibility()
+    known = dict(view.known_roles)
+    own_claims = records(view.events).get(me)
     rows = []
     for observer in board.observers:
         i = observer.seat
@@ -158,14 +163,22 @@ def _understand(view, belief, board):
             continue
         village = max(0., 1-belief.hostility(i)-belief.probability({i: Role.BAT}))
         mine = _assess(me, i, village, trust.get(i), history, checks.get(i, ()))
-        theirs = _assess(i, me, observer.village[me], observer.trust[me], history, ())
+        village_read, claim = observer.village[me], observer.trust[me]
+        suspicion = observer.suspicion[me]
+        # Only fellow wolves have reciprocal knowledge. A spy knows the
+        # wolves, but the wolves do not learn the spy's identity.
+        if audited.get() and known[me] is Role.WOLF and known.get(i) is Role.WOLF:
+            suspicion = 1.
+            village_read = 0.
+            claim = float(own_claims[-1].role is Role.WOLF) if own_claims else None
+        theirs = _assess(i, me, village_read, claim, history, ())
         top = max(observer.votes)
         leaders = [j for j, p in enumerate(observer.votes) if abs(p-top) < 1e-9]
         call = calls.get(i)
         rows.append(Reading(i, mine, theirs, call.nomination if call else None,
                             bool(call and pledge(call)), leaders[0] if len(leaders) == 1 else None,
                             round(top, 4), round(observer.votes[me], 4),
-                            round(observer.suspicion[me], 4)))
+                            round(suspicion, 4)))
     return tuple(rows)
 
 

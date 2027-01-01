@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 41　監査後の初回修正
+
+[投票宣言と依頼の区別、狼の相互認識、初票の分岐比較](docs/phase41.md)
+
 ## 第1・第2段階の監査版　Phase 39〜40
 
 [開発目的と全体設計](docs/ai-design.md) ・ [監査報告・再現方法・未解決点](docs/ai-audit-40.md)

@@ -1,5 +1,10 @@
 """One interpretation of public voting language, shared by listeners and actors."""
 from .events import DialogueKind as K, Speech
+from .version import audited
+
+
+def indirect(event):
+    return bool(event.dialogue and event.dialogue.kind in (K.VOTE, K.ANSWER))
 
 
 def pledge(event: Speech) -> bool:
@@ -14,5 +19,11 @@ def pledge(event: Speech) -> bool:
 
 def positions(events, day):
     """One latest position per speaker. A replacement does not add a second voice."""
-    return {e.actor: e for e in events if isinstance(e, Speech) and e.day == day
-            and e.nomination is not None}
+    calls = {}
+    for e in events:
+        if not isinstance(e, Speech) or e.day != day or e.nomination is None:
+            continue
+        if audited.get() and indirect(e) and e.actor in calls and pledge(calls[e.actor]):
+            continue
+        calls[e.actor] = e
+    return calls

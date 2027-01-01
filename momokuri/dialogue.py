@@ -10,7 +10,7 @@ from ._exchange import (
 from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
-from .version import advanced, integrated, legacy, modern
+from .version import audited, advanced, integrated, legacy, modern
 from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
@@ -180,6 +180,10 @@ def converse(game: Game, actor: int, message: str | Dialogue) -> None:
     if not isinstance(message, Dialogue):
         raise ValueError("発言の形式を確認してください。")
     text, nomination = _render(view, message)
+    # The AI's explicit fox-and-vote line includes a nomination. A human
+    # reporting only a fox suspicion has not made that second statement.
+    if audited.get() and raw is not None and message.kind is K.FOX:
+        nomination = None
     trust = None
     if message.kind is K.SUPPORT and message.target in active_claims(view.events):
         trust = message.target

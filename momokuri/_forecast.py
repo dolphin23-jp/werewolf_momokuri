@@ -7,12 +7,12 @@ from random import Random
 
 from ._tactics import MIN_CREDIBILITY, FoxPlan
 from .claims import active_claims, black_reports
-from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View
+from .events import Ability, Action, Ballot, Dawn, Phase, View
 from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import advanced, integrated
+from .version import audited, advanced, integrated
 from .ballot import declarations, firm
 
 
@@ -49,19 +49,19 @@ class Signals:
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        return cls._public(public, integrated.get())
+        return cls._public(public, integrated.get(), audited.get())
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View, social: bool) -> "Signals":
+    def _public(cls, view: View, social: bool, revised: bool) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
         )
         votes = [None] * 10
-        for event in view.events:
-            if isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
-                votes[event.actor] = event.nomination
+        calls = declarations(view)
+        for actor, call in calls.items():
+            votes[actor] = call.nomination
         reports = black_reports(view.events)
         board = perspective(view)
         trusted = frozenset(i for i in claims if (board.trust[i] or 0) >= MIN_CREDIBILITY)
@@ -70,10 +70,10 @@ class Signals:
         accused = frozenset(i for i, actors in reports.items() if actors & trusted)
         contenders = frozenset(i for i in view.alive if board.pressure[i] >= 2)
         seers = frozenset(i for i, r in claims.items() if r is Role.SEER)
-        promises = frozenset(i for i, e in declarations(view).items() if firm(e))
+        promises = frozenset(i for i, e in calls.items() if firm(e))
         return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused,
                    contenders, seers, promises,
-                   frozenset(declarations(view)) - promises if social else frozenset())
+                   frozenset(calls) - promises if social else frozenset())
 
     @property
     def likely_targets(self) -> frozenset[int]:

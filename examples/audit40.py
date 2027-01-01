@@ -8,8 +8,8 @@ from pathlib import Path
 from momokuri.events import Ballot, Phase
 from momokuri.perspective import perspective
 from momokuri.positions import positions, pledge
-from momokuri.record import FORMAT, PHASE38, Record
-from momokuri.version import integrated
+from momokuri.record import PHASE40, PHASE38, Record
+from momokuri.version import audited, integrated
 
 
 def play(task):
@@ -24,14 +24,16 @@ def play(task):
         opening = game.phase is Phase.VOTING and game.round == 1
         if opening:
             snapshot = game.view()
-            calls = positions(snapshot.events, snapshot.day)
+            calls = record._run(positions, snapshot.events, snapshot.day)
             boards = {}
             for flag in (False, True):
                 token = integrated.set(flag)
+                revision = audited.set(False)
                 try:
                     boards[flag] = perspective(snapshot)
                 finally:
                     integrated.reset(token)
+                    audited.reset(revision)
         record.act({"type": "step"})
         if opening:
             ballot = game.view().events[-1]
@@ -100,7 +102,7 @@ def summarize(folder):
         raise ValueError("two complete matched folders required")
     for path in paths:
         pair = {}
-        for arm, version in (("old", PHASE38), ("new", FORMAT)):
+        for arm, version in (("old", PHASE38), ("new", PHASE40)):
             game = json.loads((folder/arm/path.name).read_text(encoding="utf-8"))
             record = game["record"]
             if (not game["outcome"] or record["format"] != version or record["setup"]["human"] is not None
@@ -131,7 +133,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.play:
         tasks = []
-        for arm, version in (("old", PHASE38), ("new", FORMAT)):
+        for arm, version in (("old", PHASE38), ("new", PHASE40)):
             dest = args.folder/arm
             dest.mkdir(parents=True, exist_ok=True)
             if any(dest.glob("*.json")):

@@ -5,6 +5,7 @@ from functools import lru_cache
 
 from .events import Ballot, Phase, Speech, View
 from .inference import infer
+from .version import audited
 
 
 @dataclass(frozen=True)
@@ -25,7 +26,7 @@ class Memory:
 
 
 @lru_cache(maxsize=128)
-def _outlook(snapshot: View) -> Outlook:
+def _outlook(snapshot: View, revised: bool) -> Outlook:
     # Cache only summaries, never a pool of large weighted roster masks.
     belief = infer(snapshot)
     others = sorted(snapshot.alive - {snapshot.seat})
@@ -61,7 +62,7 @@ def recall(view: View) -> Memory:
                 events=view.events[:n], private=tuple(a for a in view.private if a.night < event.day),
                 minutes=0, round=1, own_vote=None, requested_silence=False,
             )
-            outlooks.append(_outlook(snapshot))
+            outlooks.append(_outlook(snapshot, audited.get()))
     return Memory(tuple((e.day, e.nomination) for e in spoken if e.nomination is not None),
                   tuple((e.day, e.trust) for e in spoken if e.trust is not None),
                   tuple(votes), tuple(outlooks))
