@@ -4,7 +4,8 @@ from collections import Counter
 from dataclasses import dataclass
 from random import Random
 
-from .events import Ability, Action, Ballot, Dawn, Phase, View
+from .claims import active_claims, black_reports
+from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View
 from .night import resolve
 from .outcome import Preference, evaluate
 from .roles import Role
@@ -22,6 +23,27 @@ class Suspects:
     foxes: frozenset[int] = frozenset()
 
 
+@dataclass(frozen=True)
+class Signals:
+    """Public cues only. An accusation is a forecast of pressure, not proof."""
+
+    powers: frozenset[int] = frozenset()
+    accused: frozenset[int] = frozenset()
+    nominations: tuple[int | None, ...] = (None,) * 10
+
+    @classmethod
+    def from_view(cls, view: View) -> "Signals":
+        claims = active_claims(view.events)
+        powers = frozenset(
+            i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
+        )
+        votes = [None] * 10
+        for event in view.events:
+            if isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
+                votes[event.actor] = event.nomination
+        return cls(powers, frozenset(black_reports(view.events)), tuple(votes))
+
+
 class Forecast:
     """A short-lived simulation. Each simulated actor uses its own information.
 
@@ -31,9 +53,11 @@ class Forecast:
 
     def __init__(
         self, view: View, roles: tuple[Role, ...], seed: int,
-        suspects: Suspects = Suspects(),
+        suspects: Suspects = Suspects(), signals: Signals = Signals(),
     ) -> None:
         self.suspects = suspects
+        self.signals = signals
+        self.start_day = view.day
         self.rng = Random(seed)
         self.roles = roles
         self.variant = view.variant
@@ -90,6 +114,12 @@ class Forecast:
             if black:
                 return _pick(self.rng, black)
             choices = choices - reads.keys() or choices
+        stated = self.signals.nominations[voter]
+        if self.day == self.start_day and stated in choices and self.rng.random() < 0.75:
+            return stated
+        accused = self.signals.accused & choices
+        if accused and self.rng.random() < 0.55:
+            return _pick(self.rng, accused)
         # Favour likely contenders without assuming the private votes are known.
         if front & choices and self.rng.random() < 0.65:
             return _pick(self.rng, front & choices)
@@ -140,6 +170,9 @@ class Forecast:
                 targets -= {0}
             if self.seat in wolves:
                 targets = targets - self.suspects.foxes or targets
+            claimed = targets & self.signals.powers
+            if claimed and rng.random() < 0.6:
+                targets = claimed
             # A player with few votes is harder to remove during the day.
             a, b = _pick(rng, targets), _pick(rng, targets)
             attack = a if self.pressure[a] <= self.pressure[b] else b
@@ -166,6 +199,9 @@ class Forecast:
                 if seat == self.seat:
                     safe = others - self.suspects.wolves - self.suspects.foxes
                     others = safe or others
+                claimed = others & self.signals.powers
+                if seat != actor and claimed and rng.random() < 0.6:
+                    others = claimed
                 guards[seat] = choice if seat == actor else _pick(rng, others)
             elif role is Role.MAGICIAN and self.day >= 3:
                 dead = frozenset(range(10)) - self.alive

@@ -1,0 +1,109 @@
+"""Run a reproducible game from private observations and public discussion."""
+
+from collections.abc import Callable
+from random import Random
+
+from .events import Phase, View
+from .game import Game
+from .strategy import Decision, Move, decide
+from .talk import propose_claim, propose_nomination
+
+
+def _discuss(game: Game, seed: int) -> None:
+    order = sorted(game.alive)
+    Random(f"speakers:{seed}:{game.day}").shuffle(order)
+    # Finish a round of claims before responding. A nomination may prompt
+    # another disclosure. Every accepted message consumes the game's clock.
+    while game.phase is Phase.DAY:
+        before = game.minutes
+        for seat in order:
+            claim = propose_claim(game.view(seat), seed=seed)
+            if claim is not None:
+                game.claim(seat, claim)
+                if game.phase is not Phase.DAY:
+                    return
+        if game.minutes != before:
+            continue
+        for seat in order:
+            suggestion = propose_nomination(game.view(seat))
+            if suggestion is not None:
+                game.nominate(seat, *suggestion)
+                if game.phase is not Phase.DAY:
+                    return
+        if game.minutes == before:
+            return
+
+
+def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> int:
+    """Only wolves submit attacks. Compare just the choices they disclose."""
+    leader = min(attacks)
+    first = attacks[leader].target
+    if not talk:
+        return first
+    if game.day == 1:
+        rng = Random(f"plan:{seed}")
+        bluffer = rng.choice(sorted(attacks)) if rng.random() < 0.75 else None
+        plan = ("今回は2人とも潜伏しよう。" if bluffer is None
+                else f"席{bluffer}が占いを騙って、もう1人は潜伏しよう。")
+        game.whisper(leader, plan, fake_seer=bluffer)
+        return first
+
+    shortlists = {}
+    for actor, proposal in attacks.items():
+        picks = [option.target for option in proposal.ranking[:2]]
+        shortlists[actor] = picks
+        backup = f" 次点は席{picks[1]}。" if len(picks) == 2 else ""
+        game.whisper(actor, f"席{picks[0]}を噛みたい。{backup}")
+    # A lone wolf keeps up the second howl. Otherwise the public count would
+    # reveal exactly when the first wolf was executed, even after a revival.
+    if len(attacks) == 1:
+        game.whisper(leader, f"今夜は席{first}に決めた。")
+    # Prefer agreement in the top two, with the leader breaking ties.
+    return next((i for i in shortlists[leader]
+                 if all(i in picks for picks in shortlists.values())), first)
+
+
+def play(
+    variant: str, *, seed: int = 31, samples: int = 8, talk: bool = True,
+    observe: Callable[[View, Decision], None] | None = None,
+    choose: Callable[..., Decision | None] = decide,
+) -> Game:
+    """Return the finished game. The optional observer receives private data."""
+    game = Game(variant, seed=seed)
+    talk_seed = Random(f"talk:{variant}:{seed}").getrandbits(64)
+    for _ in range(200):
+        if game.phase is Phase.DAY:
+            if talk:
+                _discuss(game, talk_seed)
+            if game.phase is Phase.DAY:
+                game.open_voting()
+
+        # Collect the whole ballot or night before committing any orders. Key
+        # the decision stream by turn so extra dialogue never shifts the RNG.
+        orders = {move: {} for move in Move}
+        for seat in sorted(game.alive):
+            view = game.view(seat)
+            key = f"move:{variant}:{seed}:{view.day}:{view.phase}:{view.round}:{seat}"
+            choice = choose(view, seed=Random(key).getrandbits(64), samples=samples)
+            if choice is not None:
+                orders[choice.kind][seat] = choice
+                if observe is not None:
+                    observe(view, choice)
+
+        if game.phase is Phase.NIGHT:
+            game.resolve_night(
+                attack=_attack(game, orders[Move.ATTACK], talk_seed, talk),
+                divinations={i: d.target for i, d in orders[Move.DIVINE].items()},
+                guards={i: d.target for i, d in orders[Move.GUARD].items()},
+                revive=next((d.target for d in orders[Move.REVIVE].values()), None),
+                depart=any(d.target is not None for d in orders[Move.DEPART].values()),
+            )
+        else:
+            votes = orders[Move.VOTE]
+            if votes.keys() != game.alive:
+                raise RuntimeError("全生存者の投票がそろっていません")
+            for voter, choice in votes.items():
+                game.vote(voter, choice.target)
+        if game.phase is Phase.ENDED:
+            return game
+    raise RuntimeError("夜と投票の合計が200回に達しても決着しませんでした")

@@ -7,6 +7,7 @@ from random import Random
 
 from ._constraints import counts, night_mask, status_mask
 from ._rosters import RosterIndex, index
+from ._testimony import testimony
 from .events import Ability, Action, Ballot, Dawn, View, Whisper
 from .roles import Role
 
@@ -100,6 +101,7 @@ class Belief:
 
 def _weighted_groups(
     idx: RosterIndex, possible: int, spy_rate: float, evidence: Iterable[Evidence],
+    reports: list[tuple[int, int]],
 ) -> tuple[tuple[int, float], ...]:
     # Group by additive log weights instead of keeping a float per full assignment.
     scores = {0: possible}
@@ -107,6 +109,7 @@ def _weighted_groups(
     # A score bucket holds a full-width bitset. Keep the number of distinct
     # sums bounded even if a caller supplies exponentially growing points.
     spread = 0
+    factors = []
     for item in evidence:
         if not item.source or type(item.points) is not int or not item.assignment:
             raise ValueError("evidence needs a source, assignment and integer points")
@@ -121,9 +124,16 @@ def _weighted_groups(
         spread += abs(item.points)
         if spread > 128:
             raise ValueError("combined absolute evidence exceeds 128 points")
+        factors.append((matches, item.points))
+
+    # Factors are bounded by the number of speakers and pairs, independent of
+    # replay length. Keep the caller's evidence budget separate.
+    for matches, points in factors + reports:
+        if not possible & matches or not possible & ~matches:
+            continue
         updated = {}
         for score, bits in scores.items():
-            for shift, part in ((0, bits & ~matches), (item.points, bits & matches)):
+            for shift, part in ((0, bits & ~matches), (points, bits & matches)):
                 if part:
                     key = score + shift
                     updated[key] = updated.get(key, 0) | part
@@ -156,7 +166,9 @@ _ACTOR = {
 }
 
 
-def infer(view: View, *, evidence: Iterable[Evidence] = ()) -> Belief:
+def infer(
+    view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
+) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
         raise TypeError("pass a public or seat-specific View")
@@ -220,5 +232,6 @@ def infer(view: View, *, evidence: Iterable[Evidence] = ()) -> Belief:
         apply(status_mask(idx, alive, side), f"day {event.day} after {type(event).__name__}")
     if orders or alive != view.alive:
         raise Contradiction("unmatched night actions or inconsistent living seats")
-    groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence)
+    reports = testimony(idx, view) if use_claims else []
+    groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports)
     return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups)

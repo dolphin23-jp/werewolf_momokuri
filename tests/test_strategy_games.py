@@ -21,7 +21,7 @@ class StrategyGameTests(unittest.TestCase):
 
                 with patch.object(strategy, "decide", observe):
                     review = []
-                    game = strategy.play(variant, samples=3, review=1, log=review)
+                    game = strategy.play(variant, samples=3, review=1, log=review, talk=False)
                 if review:
                     self.assertTrue(any(line.startswith("◎") for line in review))
                     self.assertIn("判断基準", review[0])

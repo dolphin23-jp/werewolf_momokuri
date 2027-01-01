@@ -7,7 +7,7 @@ from enum import StrEnum, auto
 from math import sqrt
 from random import Random
 
-from ._forecast import Forecast, Suspects
+from ._forecast import Forecast, Signals, Suspects
 from .events import Phase, View
 from .inference import Belief, Evidence, infer
 from .outcome import Preference
@@ -189,6 +189,7 @@ def decide(
     kind, targets = options
     belief = infer(view, evidence=evidence)
     priority = _priorities(view, role, belief, kind, targets)
+    signals = Signals.from_view(view)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -205,7 +206,7 @@ def decide(
             # Replay the same deal and random stream for each alternative.
             scenario_seed = rng.getrandbits(64)
             for target in targets:
-                outcome = Forecast(view, roles, scenario_seed, suspects).play(view, target)
+                outcome = Forecast(view, roles, scenario_seed, suspects, signals).play(view, target)
                 results[target].append(outcome)
         best = max(results.values(), key=lambda runs: runs.count(Preference.WIN))
         if len(best) >= budget or not any(

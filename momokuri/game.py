@@ -4,7 +4,8 @@ from collections import Counter
 from collections.abc import Mapping
 from random import Random
 
-from .events import Ability, Action, Ballot, Dawn, Howl, Phase, Silence, Speech, View, Whisper
+from .claims import active_claims, render
+from .events import Ability, Action, Ballot, Claim, Dawn, Howl, Phase, Silence, Speech, View, Whisper
 from .night import NightReport, Rules, resolve
 from .outcome import Outcome, evaluate
 from .roles import Role, deal, validate_roster
@@ -89,12 +90,16 @@ class Game:
             if self.roles[i] is Role.WOLF:
                 self._private[i].append(message)
 
-    def whisper(self, actor: int, text: str) -> None:
+    def whisper(self, actor: int, text: str, *, fake_seer: int | None = None) -> None:
         self._require(Phase.NIGHT)
         self._living(actor)
         if self.roles[actor] is not Role.WOLF or not isinstance(text, str) or not text.strip():
             raise ValueError("a wolf whisper needs a living wolf and non-empty text")
-        self._tell_wolves(Whisper(self.day, actor, text))
+        if fake_seer is not None:
+            self._living(fake_seer)
+            if self.roles[fake_seer] is not Role.WOLF or self.day != 1:
+                raise ValueError("the seer bluff is assigned to a wolf on the first night")
+        self._tell_wolves(Whisper(self.day, actor, text, fake_seer))
         self._events.append(Howl(self.day))
 
     def resolve_night(
@@ -155,14 +160,39 @@ class Game:
             self.minutes = 720
             self.round = 1
 
+    def claim(self, actor: int, claim: Claim) -> None:
+        """Anyone can claim any role. Validation does not inspect their card."""
+        self._require(Phase.DAY)
+        self._living(actor)
+        if not isinstance(claim, Claim):
+            raise ValueError("expected a Claim")
+        if claim.retract and active_claims(self._events).get(actor) is not claim.role:
+            raise ValueError("can only withdraw an active claim")
+        if claim.target == actor or (claim.night is not None and claim.night >= self.day):
+            raise ValueError("a report must concern another seat and a completed night")
+        self._say(actor, render(claim), claim=claim)
+
+    def nominate(self, actor: int, target: int, text: str) -> None:
+        """A public suggestion, independent of the actual secret vote."""
+        self._living(target)
+        if actor == target:
+            raise ValueError("cannot nominate yourself")
+        self._say(actor, text, nomination=target)
+
     def speak(self, actor: int, text: str) -> None:
+        self._say(actor, text)
+
+    def _say(
+        self, actor: int, text: str, *, claim: Claim | None = None,
+        nomination: int | None = None,
+    ) -> None:
         self._require(Phase.DAY)
         self._living(actor)
         if not isinstance(text, str) or not text.strip():
             raise ValueError("empty speech")
         text = text.strip()
         cost = min(60, 15 * ((len(text) + 19) // 20), self.minutes)
-        self._events.append(Speech(self.day, actor, text, cost))
+        self._events.append(Speech(self.day, actor, text, cost, claim, nomination))
         self._elapse(cost)
 
     def silence(self, actor: int) -> None:

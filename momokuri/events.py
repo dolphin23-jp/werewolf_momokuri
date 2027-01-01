@@ -31,11 +31,42 @@ class Ballot:
 
 
 @dataclass(frozen=True)
+class Claim:
+    """Only the public assertion, with no indication of whether it is genuine."""
+
+    role: Role
+    night: int | None = None
+    target: int | None = None
+    is_wolf: bool | None = None
+    retract: bool = False
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.role, Role) or type(self.retract) is not bool:
+            raise ValueError("invalid claim")
+        if self.night is None and self.target is None and self.is_wolf is None:
+            return
+        if self.retract or self.role not in (Role.SEER, Role.MEDIUM, Role.HUNTER, Role.MAGICIAN):
+            raise ValueError("this claim cannot include a result")
+        earliest = {Role.SEER: 1, Role.MEDIUM: 2, Role.HUNTER: 2, Role.MAGICIAN: 3}
+        if type(self.night) is not int or self.night < earliest[self.role]:
+            raise ValueError("invalid night for this ability")
+        if type(self.target) is not int or not 0 <= self.target < 10:
+            raise ValueError("invalid target")
+        if self.role in (Role.SEER, Role.MEDIUM):
+            if type(self.is_wolf) is not bool:
+                raise ValueError("reading must specify black or white")
+        elif self.is_wolf is not None:
+            raise ValueError("only readings have a black or white result")
+
+
+@dataclass(frozen=True)
 class Speech:
     day: int
     actor: int
     text: str
     minutes: int
+    claim: Claim | None = None
+    nomination: int | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +84,7 @@ class Whisper:
     night: int
     actor: int
     text: str
+    fake_seer: int | None = None
 
 
 class Ability(StrEnum):

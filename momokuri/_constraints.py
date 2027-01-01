@@ -86,7 +86,10 @@ def night_mask(
     orders: dict[Ability, Action],
     seat: int | None,
     rules: Rules,
+    *,
+    reports: tuple[tuple[int, Action], ...] = (),
 ) -> int:
+    """Include optional hypothetical public orders alongside the observer's."""
     missing = frozenset(dawn.missing)
     if not missing <= alive or len(missing) != len(dawn.missing) or len(missing) > 3:
         return 0
@@ -113,33 +116,37 @@ def night_mask(
 
     valid = idx.all & ~among(idx, missing, Role.WOLF)
     if variant == "C":
-        valid &= _revival(idx, alive, dawn, orders.get(Ability.REVIVE), seat, rules)
+        reviver, revival = seat, orders.get(Ability.REVIVE)
+        for actor, action in reports:
+            if action.ability is Ability.REVIVE:
+                reviver, revival = actor, action
+        valid &= _revival(idx, alive, dawn, revival, reviver, rules)
     elif dawn.revived is not None:
         return 0
 
     # Every living fox in the missing set must have been divined. Unknown
     # seers may aim elsewhere. A known reading cannot spare a living fox.
-    divine = orders.get(Ability.DIVINE)
-    if divine and divine.target not in missing:
-        valid &= ~idx.mask(divine.target, Role.FOX)
-    free_seers = alive - {seat} if divine else alive
-    can_curse = among(idx, free_seers, Role.SEER)
+    known = list(reports) + [(seat, order) for order in orders.values()]
+    divinations = {i: a.target for i, a in known if a.ability is Ability.DIVINE}
+    for divined in divinations.values():
+        if divined not in missing:
+            valid &= ~idx.mask(divined, Role.FOX)
+    can_curse = among(idx, alive - divinations.keys(), Role.SEER)
 
-    guard = orders.get(Ability.GUARD)
-    guarded = guard.target if guard else None
-    free_hunters = alive - {seat} if guard else alive
+    guards = {i: a.target for i, a in known if a.ability is Ability.GUARD}
+    free_hunters = alive - guards.keys()
     if first:
         blocked = idx.mask(0, Role.FOX)
     elif target is None:
         # At least two humans are alive on every nonterminal board. A free
         # hunter can cover another human, or a wolf can aim at a living fox.
         blocked = among(idx, alive, Role.FOX) | among(idx, free_hunters, Role.HUNTER)
-        if guarded is not None:
+        for guarded in guards.values():
             blocked |= idx.all & ~idx.mask(guarded, Role.WOLF)
     else:
         valid &= ~idx.mask(target, Role.WOLF)
         blocked = idx.mask(target, Role.FOX) | among(idx, free_hunters - {target}, Role.HUNTER)
-        if guarded == target:
+        if target in guards.values():
             blocked = idx.all
 
     # Choose zero or one curse and zero or one departure. At most one
@@ -150,7 +157,7 @@ def night_mask(
         bits = valid
         if cursed is not None:
             bits &= idx.mask(cursed, Role.FOX)
-            if not divine or divine.target != cursed:
+            if cursed not in divinations.values():
                 bits &= can_curse
         if not bits:
             continue
@@ -171,6 +178,6 @@ def night_mask(
                     possible |= branch & blocked
             elif len(victims) == 1:
                 victim = next(iter(victims))
-                if target in (None, victim) and victim != guarded:
+                if target in (None, victim) and victim not in guards.values():
                     possible |= branch & ~idx.mask(victim, Role.FOX)
     return possible
