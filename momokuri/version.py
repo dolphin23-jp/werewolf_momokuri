@@ -10,3 +10,6 @@ modern = ContextVar("phase21", default=True)
 advanced = ContextVar("phase29", default=True)
 
 discovery = ContextVar("phase30", default=True)
+
+# Opt in for 38.1 journals. Historical training scripts use the earlier policy.
+research = ContextVar("phase38", default=False)

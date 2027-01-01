@@ -102,17 +102,7 @@ def resolve(
         raise ValueError("only a living spy can depart from night 2")
 
     # All actors alive at dusk get their action, including a seer killed tonight.
-    deaths = {t: Cause.CURSE for _, t in readings if roles[t] is Role.FOX}
-    protected = any(t == attack for _, t in protections)
-    left_first = depart and spy == attack and rules.departure_before_attack
-    if not protected and not left_first and roles[attack] is not Role.FOX:
-        slave = next(iter(actors(Role.SLAVE)), None)
-        if roles[attack] is Role.NOBLE and slave is not None:
-            deaths[slave] = Cause.SUBSTITUTE
-        else:
-            deaths[attack] = Cause.ATTACK
-    departed = spy if depart and spy not in deaths else None
-
+    deaths, departed = casualties(roles, alive, readings, protections, attack, spy, depart, rules)
     revived = None
     if revive is not None:
         p = rules.first_revival_rate if revive == 0 else rules.revival_rate
@@ -122,3 +112,19 @@ def resolve(
         night, attack, readings, protections, revive, depart,
         tuple(sorted(deaths.items())), revived, departed,
     )
+
+
+def casualties(roles, alive, readings, protections, attack, spy, depart, rules):
+    """Simultaneous deterministic part shared with the adversarial search."""
+    deaths = {t: Cause.CURSE for _, t in readings if roles[t] is Role.FOX}
+    protected = any(t == attack for _, t in protections)
+    left_first = depart and spy == attack and rules.departure_before_attack
+    if not protected and not left_first and roles[attack] is not Role.FOX:
+        slave = next((i for i in alive if roles[i] is Role.SLAVE), None)
+        if roles[attack] is Role.NOBLE and slave is not None:
+            deaths[slave] = Cause.SUBSTITUTE
+        else:
+            deaths[attack] = Cause.ATTACK
+    departed = spy if depart and spy not in deaths else None
+
+    return deaths, departed

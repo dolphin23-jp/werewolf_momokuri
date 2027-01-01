@@ -293,9 +293,10 @@ function endgameReview(review){
  const {village:v,pack:p}=study.policy;
  const raids=review.decisions.filter(d=>d.criterion==='counter_raid');
  return `<details class="history"><summary>詰み筋と狼の対抗策</summary>
- <p>村側が正直にCOし、投票と能力の指定を守ると仮定した初票の提案です。狐退場後、最大3回の投票を先読みします。</p>
+ <p>村側が正直にCOし、投票と能力の指定を守ると仮定した初票の提案です。最大3回の投票を先読みします。</p>
  ${study.lines.map(l=>`<div class="history"><b>${l.day}日目　${names[l.target]}を処刑する案</b>
  <p>${l.depth?'投票'+l.depth+'回以内で詰み'+(l.branches?' ／ 翌朝の分岐 '+l.branches+'通り':''):'内訳の評価で選択'}</p>
+ ${l.inspections?.length?`<p>占い　${l.inspections.map(([i,t])=>names[i]+'→'+names[t]).join('、')}</p>`:''}
  ${l.scan?`<p>占い　${names[l.scan[0]]}→${names[l.scan[1]]}</p>`:''}
  ${l.guards.length?`<p>護衛　${l.guards.map(([i,t])=>names[i]+'→'+names[t]).join('、')}</p>`:''}</div>`).join('')}
  ${raids.length?'<p>狼は公開された護衛案から襲撃先を比較しました。各狼の欄で根拠を確認できます。</p>':''}
@@ -304,11 +305,19 @@ function endgameReview(review){
  ${p?`<p>狼の騙り　候補の多さ ${p.ambiguity} ／ 役職の確定を防ぐ ${p.disrupt}<br>襲撃　占い師 ${p.oracle} ／ 狩人 ${p.hunter}</p>`:''}
  <p>短縮対戦の候補を通常対戦で検証し、初期案を採用しました。対局中に重みは変化しません。</p></details></details>`;
 }
+function researchReview(study){
+ if(!study)return '';
+ const parts=study.markdown.trim().split('\n\n').slice(1);
+ return `<details class="history"><summary>戦術研究レポート</summary>
+ ${btn('study-file','Markdownを保存','link')}
+ ${parts.map(p=>p.startsWith('## ')?'<h4>'+label(p.slice(3))+'</h4>':'<p>'+label(p)+'</p>').join('')}
+ </details>`;
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
- ${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
@@ -398,7 +407,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -657,6 +666,7 @@ document.addEventListener('click',event=>{
   case 'challenge':modal('発言を選ぶ',game.replies.map((m,j)=>btn('answer:'+j,label(m),'light wide')).join('')+
     game.challenges.map((m,j)=>btn('cite:'+j,label(m),'light wide')).join(''));break;
   case 'answer':case 'cite':send({type:a==='answer'?'rebut':'challenge',index:i});break;
+  case 'study-file':saveFile(game.review.research.markdown,'research','md');break;
   case 'download':saveFile({...game,names,record:journal},'review');break;
  }
 });

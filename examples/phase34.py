@@ -8,7 +8,7 @@ from pathlib import Path
 from examples.discovery import audit
 from momokuri.adaptation import REFERENCE, Trends, WINDOW, observe, summarize, trends, validate
 from momokuri.evolution import scenarios
-from momokuri.record import FORMAT, PHASE33, Record
+from momokuri.record import PHASE34, PHASE33, Record
 from momokuri.session import Session
 
 ARMS = ("old", "village", "pack", "new")
@@ -32,7 +32,7 @@ def check_reference(folder):
 def play(seed, arm, rows):
     if arm in ("old", "new"):
         r = Record(variant="F", seed=seed, human=None, samples=4,
-                   version=PHASE33 if arm == "old" else FORMAT,
+                   version=PHASE33 if arm == "old" else PHASE34,
                    history=rows if arm == "new" else None)
         for _ in range(500):
             if r.session.game.outcome:
@@ -71,7 +71,7 @@ def series(task):
             setup = dict(variant="F", human=None, seed=seed, requested=None, samples=4)
             if arm == "new":
                 setup["history"] = rows
-            ok = (journal["format"] == (PHASE33 if arm == "old" else FORMAT)
+            ok = (journal["format"] == (PHASE33 if arm == "old" else PHASE34)
                   and journal["setup"] == setup and all(a == {"type": "step"} for a in journal["actions"]))
         else:
             ok = state["experiment"] == dict(seed=seed, arm=arm, history=rows)

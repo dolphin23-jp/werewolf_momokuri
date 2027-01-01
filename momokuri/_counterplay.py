@@ -8,6 +8,7 @@ from ._council import active, council, public_view, _worlds
 from ._policy import policy
 from .discovery import TOWN, opening_search
 from .roles import Role as R
+from .version import research
 
 
 @lru_cache(maxsize=64)
@@ -53,11 +54,11 @@ def raid(view):
     plan = council(view)
     if not plan:
         return None
-    return _raid(public_view(view), pack, plan.guards, mode, trends.get())
+    return _raid(public_view(view), pack, plan.guards, mode, trends.get(), research.get())
 
 
 @lru_cache(maxsize=64)
-def _raid(public, pack, guards, mode, model):
+def _raid(public, pack, guards, mode, model, explore):
     # Both wolves see the same board. Never consult actual protection orders.
     possible = [w for w in _worlds(public) if all(w[i] is R.WOLF for i in pack)]
     if not possible:

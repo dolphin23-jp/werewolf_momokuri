@@ -90,3 +90,16 @@ def opening_search():
     deck = _roster("F", False)
     return search(tuple(r for r in TOWN for _ in range(deck.count(r))),
                   deck.count(Role.WOLF), deck.count(Role.MADMAN))
+
+
+def fo_worlds(response):
+    """Label seats 1..9 by CO group, then place both wolves and either helper."""
+    from itertools import combinations
+    labels = tuple(r for r, n in zip(TOWN, response.counts) for _ in range(n))
+    for seats in combinations(range(9), 3):
+        if tuple(sum(labels[i] is r for i in seats) for r in TOWN) != response.excess:
+            continue
+        for helper in seats:
+            for role in (Role.MADMAN, Role.SPY):
+                yield (Role.FOX, *(role if i == helper else Role.WOLF if i in seats else r
+                                   for i, r in enumerate(labels)))

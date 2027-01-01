@@ -15,6 +15,8 @@ from .events import Ability, Claim, Phase, Speech, Tactic
 from .game import Game
 from .rebuttal import propose_rebuttal, replies
 from .roles import Role
+from .reports import report as research_report
+from .version import research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -63,6 +65,8 @@ class Session:
         self._policy = policy.get()
         self._trends = trends.get()
         self._lines = []
+        self._research = research.get()
+        self._snapshot = self._study = None
         self._prepare_night()
 
     def _need(self):
@@ -96,6 +100,10 @@ class Session:
                     dict(label=p.label, pairs=p.worst_pairs, cleared=p.guaranteed_clear,
                          responses=len(p.responses)) for p in opening_search()
                 ]
+            if self._snapshot is not None:
+                if self._study is None:
+                    self._study = research_report(self._snapshot, self._lines)
+                review["research"] = self._study
         state = {
             "variant": view.variant, "day": view.day, "phase": view.phase,
             "round": view.round, "minutes": view.minutes, "human": self.human, "pov": self.pov,
@@ -268,6 +276,10 @@ class Session:
     def _orders(self):
         """Collect votes or orders from independent seat views before any commit."""
         g = self.game
+        if self._research and g.phase is Phase.VOTING and g.round == 1:
+            # Preserve a midgame ballot before the result or private cards exist in the view.
+            if self._snapshot is None or abs(len(g.alive)-6) <= abs(len(self._snapshot.alive)-6):
+                self._snapshot = g.view()
         if self._opening and self._policy and g.phase is Phase.VOTING and g.round == 1:
             plan = council(replace(g.view(), participant=self.human))
             if plan:

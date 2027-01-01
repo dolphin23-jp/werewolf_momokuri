@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桃栗人狼　特殊Fの戦術研究</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f7f4eb;color:#233443;font:16px/1.75 system-ui,sans-serif}
+header{background:#162f39;color:white;padding:34px max(5vw,calc(50vw - 490px))}
+main{max-width:1020px;margin:auto;padding:22px 20px 68px}
+h1{font-size:clamp(24px,5vw,39px);margin:6px 0}h2{font-size:20px;margin:4px 0 12px}
+p{margin:8px 0}header b{color:#acdcd0;letter-spacing:.11em}
+section,article{background:white;border:1px solid #d6dedb;border-radius:14px;padding:20px;margin:14px 0}
+select{display:block;width:100%;font:inherit;color:inherit;background:#fafafa;border:1px solid #74938d;border-radius:7px;padding:10px;margin:8px 0}
+#seats{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:18px 0}
+#seats span{background:#eff3ed;text-align:center;border-radius:7px;padding:7px 0}
+#seats strong{display:block;font-size:14px}#seats .wolf{background:#522938;color:white}#seats .fox{background:#ffe4b6}
+.good{color:#006254}.partial{color:#9c4b17}.note,small{font-size:14px;color:#465861}
+article{border-left:5px solid #35746e}article h2{color:#19605a}label,summary{font-weight:bold}
+summary{cursor:pointer}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:6px;border-bottom:1px solid #d8dedc}
+@media(max-width:650px){#seats{grid-template-columns:repeat(5,1fr)}main{padding:10px}section,article{padding:12px}table{font-size:13px}}
+</style>
+<header><b>桃栗人狼　／　特殊F</b><h1>初日狐からの詰み筋を読む</h1>
+<p>誰が消え、どんな判定が出たか。朝の情報を選ぶと、次の処刑先と夜の指示が変わります。</p></header>
+<main>
+<section>
+<label for="case">CO人数と初夜の占い結果</label>
+<p class="note">人数の順は占い師・霊能者・狩人・村人。初夜判定なしは、結果を推理に使わない条件です。</p>
+<select id="case"></select><div id="seats"></div><div id="stats"></div>
+</section>
+<div id="steps"></div>
+<section><details><summary>全条件の比較</summary>
+<table><thead><tr><th>構成</th><th>初夜判定</th><th>村票のみ</th><th>指定成立</th></tr></thead><tbody></tbody></table>
+</details></section>
+<p class="note" id="limits"></p>
+</main>
+<script type="application/json" id="data">@@study@@</script>
+<script>
+'use strict';
+const {rows,depth}=JSON.parse(document.querySelector('#data').textContent);
+const pick=document.querySelector('#case'), steps=document.querySelector('#steps');
+const labels=['占い師','霊能者','狩人','村人'];
+const verdict=r=>r.covered===r.total;
+const test=r=>r.target==null?'判定なし':'席'+r.target+'に'+(r.black?'黒':'白');
+const codes=r=>r.shape.join('・');
+const seat=i=>'席'+i;
+const arrows=list=>list.map(([i,t])=>seat(i)+'→'+seat(t)).join('、');
+const option=(s,i)=>new Option(s,i);
+rows.sort((a,b)=>Number(verdict(b))-Number(verdict(a)));
+for(const [i,r] of rows.entries()){
+ pick.add(option(codes(r)+'　'+test(r)+'　'+(verdict(r)?'全内訳で確認':r.covered+'/'+r.total+'通り'),i));
+ const tr=document.querySelector('tbody').insertRow();
+ for(const v of [codes(r),test(r),r.covered+'/'+r.total,r.conditional.length+'/'+r.total]){
+  tr.insertCell().textContent=v;
+ }
+ if(verdict(r))tr.className='good';
+}
+function show(node,alive,day){
+ const box=document.createElement('article');
+ steps.append(box);
+ if(!node){box.textContent='ここから先は探索上限のため未確認です。';return}
+ const {order:o,branches}=node;
+ box.innerHTML='<h2>'+day+'日目　'+seat(o.vote)+'を処刑</h2>'+
+  (o.scans.length?'<p>占い　'+arrows(o.scans)+'</p>':'')+
+  (o.guards.length?'<p>護衛　'+arrows(o.guards)+'</p>':'');
+ if(!branches.length){
+  box.insertAdjacentHTML('beforeend','<p class="note">ここで表示する手順は終了です。未確認の内訳では対局が続く場合や村が負ける場合もあります。</p>');
+  return;
+ }
+ const dusk=alive.filter(i=>i!==o.vote);
+ const select=document.createElement('select');
+ select.id='day'+day;
+ box.insertAdjacentHTML('beforeend','<label for="'+select.id+'">翌朝の公開情報　続行する'+branches.length+'分岐</label>');
+ select.add(option('朝の情報を選ぶ',''));
+ for(const [i,b] of branches.entries()){
+  const gone=dusk.filter(n=>!b.alive.includes(n)).map(seat);
+  const results=b.readings.map(([a,t,black])=>seat(a)+'が'+seat(t)+'に'+(black?'黒':'白'));
+  select.add(option([gone.length?gone.join('・')+'が不在':'全員生存',...results].join(' ／ '),i));
+ }
+ box.append(select);
+ select.onchange=()=>{
+  while(box.nextElementSibling)box.nextElementSibling.remove();
+  if(select.value==='')return;
+  const b=branches[select.value];
+  show(b.next,b.alive,day+1);
+ };
+}
+pick.onchange=()=>{
+ const r=rows[pick.value], roster=['妖狐',...r.shape.flatMap((n,i)=>Array(n).fill(labels[i]))];
+ document.querySelector('#seats').innerHTML=roster.map((v,i)=>
+  '<span class="'+(i===0?'fox':r.black&&r.target===i?'wolf':'')+'">'+seat(i)+'<strong>'+v+'</strong></span>').join('');
+ document.querySelector('#stats').innerHTML='<h2 class="'+(verdict(r)?'good':'partial')+'">'+
+  (verdict(r)?'全内訳で村勝ちを確認':'一部の内訳は未確認')+'　'+r.covered+' / '+r.total+'通り</h2>'+
+  '<p>'+r.followup+'</p><p class="note">初手'+r.tried+'案を比較。選んだ手順で延べ'+r.edges.toLocaleString('ja-JP')+'通りの夜の応手を再検査しました。</p>';
+ steps.replaceChildren();
+ show(r.policy,roster.map((_,i)=>i),2);
+};
+pick.onchange();
+document.querySelector('#limits').textContent='村側は正直にCOし、指示を守り、確定役は生存時に結果を報告する前提です。村票のみは、候補本人を除く村票で毎回過半数を取り、投票'+depth+'回以内に全襲撃・スパイの離脱有無に対して村が勝つ内訳の数です。指定成立は処刑が毎回通った場合です。実戦の勝率や、未確認の内訳での敗北を意味しません。';
+</script>
+</html>

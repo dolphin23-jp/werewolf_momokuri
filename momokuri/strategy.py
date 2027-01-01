@@ -514,6 +514,8 @@ def decide(
             certain = frozenset()
         elif kind is Move.GUARD and (guard := dict(joint.guards).get(view.seat)) in targets:
             protocol = frozenset({guard})
+        elif kind is Move.DIVINE and view.seat in dict(joint.inspections):
+            protocol = frozenset({dict(joint.inspections)[view.seat]})
         elif kind is Move.DIVINE and joint.scan and joint.scan[0] == view.seat:
             protocol = frozenset({joint.scan[1]})
         elif kind is Move.DIVINE and 0 in targets and joint.testers:

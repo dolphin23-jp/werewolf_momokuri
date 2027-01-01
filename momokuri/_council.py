@@ -18,7 +18,9 @@ from .events import Ballot, Dawn, Phase, Speech
 from .inference import infer
 from .outcome import winning_side, Side
 from .roles import Role as R
-from .version import discovery
+from .reports import overview
+from .research import study
+from .version import discovery, research
 
 
 def active(view):
@@ -50,6 +52,8 @@ class Council:
     scan: tuple[int, int] | None = None
     depth: int = 0
     branches: int = 0
+    inspections: tuple = ()
+    trial: dict | None = None
 
     def message(self):
         def seats(group):
@@ -64,6 +68,9 @@ class Council:
             text += seats(self.testers) + "だけ席0を占って。"
             if len(self.seers) > 1:
                 text += "ほかの占い候補は別の人を。"
+        for i, t in self.inspections:
+            if t != 0:
+                text += f"席{i}は席{t}を占って。"
         if self.scan:
             text += f"席{self.scan[0]}は席{self.scan[1]}を占って。"
         if self.guards:
@@ -104,7 +111,7 @@ def _worlds(public):
         if event.day > 2:
             dusk = replace(public, day=event.day-1, phase=Phase.NIGHT, alive=alive,
                            events=public.events[:pos])
-            previous = _plan(dusk, policy.get(), trends.get())
+            previous = _plan(dusk, policy.get(), trends.get(), research.get())
             if previous:
                 missing = set(event.missing)
                 def consistent(w):
@@ -196,11 +203,11 @@ def public_view(view):
 
 
 def council(view):
-    return _plan(public_view(view), policy.get(), trends.get()) if active(view) else None
+    return _plan(public_view(view), policy.get(), trends.get(), research.get()) if active(view) else None
 
 
 @lru_cache(maxsize=32)
-def _plan(public, mode, model):
+def _plan(public, mode, model, explore):
     worlds = _worlds(public)
     if not worlds:
         return None
@@ -237,9 +244,45 @@ def _plan(public, mode, model):
     scan = line.scan if line else None
     if not line and masses:
         scan = scan_order(worlds, masses, dusk)
-    return Council(pairs, cleared, target, testers, seers, guards, reason,
-                   scan, line.ballots if line else 0,
-                   line.branches if line else 0)
+    fallback = Council(pairs, cleared, target, testers, seers, guards, reason,
+                       scan, line.ballots if line else 0, line.branches if line else 0)
+    if not (explore and mode):
+        return fallback
+    if night:
+        # Follow the public order only if that exact execution went through.
+        last = public.events[-1]
+        if isinstance(last, Ballot) and last.executed is not None:
+            before = replace(public, events=public.events[:-1], phase=Phase.VOTING,
+                             alive=alive | {last.executed})
+            plan = _plan(before, mode, model, explore)
+            if plan and plan.target == last.executed and plan.trial and plan.trial["adopted"]:
+                return replace(plan, target=None, reason="昼の指定を続けよう。")
+        return fallback
+    result = study("F", worlds, alive, day=public.day, rules=public.rules,
+                   preferred=(target,), width=3, beam=12 if len(worlds) <= 24 else 3)
+    if (public.day == 2 and len(worlds) <= 12 and not result.proven
+            and any(all(w[i] is R.WOLF for w in worlds) for i in alive)
+            and any(all(w[i] is R.SEER for w in worlds) for i in alive)):
+        extended = study("F", worlds, alive, day=public.day, rules=public.rules,
+                         depth=3, width=3, beam=2)
+        if extended.proven:
+            result = extended
+    order = result.order
+    # Keep longer existing proofs. Do not displace the learned opening merely
+    # because a different vote scores well on a partial set of deals.
+    adopt = (not line and (result.proven or (
+        order.vote == target and bool(result.covered) and not result.danger)))
+    trial = dict(overview(result), adopted=bool(adopt))
+    if not adopt:
+        return replace(fallback, trial=trial)
+    testers = tuple(i for i, t in order.scans if t == 0)
+    reason = (f"村の票合わせと結果報告で、どの襲撃でも投票{result.ballots}回以内に勝てる。"
+              if result.proven else
+              f"処刑と夜の指定を{result.tried}案比べたよ。投票2回で全ての襲撃に勝てる内訳は"
+              f"{len(result.covered)}/{result.total}通り。")
+    return Council(pairs, cleared, order.vote, testers, tuple(i for i, _ in order.scans),
+                   order.guards, reason, None, result.ballots if result.proven else 0,
+                   len(result.branches), order.scans, trial)
 
 
 def address(game, order, *, opening, participant=None):
