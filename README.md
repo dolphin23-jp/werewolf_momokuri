@@ -15,6 +15,7 @@ python -m examples.benchmark --variant A --games 2 --seed 31 --json report.json
 python -m examples.fox
 python -m examples.debate
 python -m examples.rebuttal
+python -m examples.discussion
 python -m examples.inference
 python -m examples.spy
 python -m unittest discover -v
@@ -93,6 +94,26 @@ python -m examples.evaluate_rebuttals report.json --json responses.json
 - `propose_rebuttal(view)` は自分が受けた投票の指摘に答えます。黒判定や通常の投票提案には、引用できる占い・霊能報告がある場合に反論します。`game.rebut(席, 反論)` が公開記録と照合します。返答によって投票先や提案先は変わりません。
 - `infer(view)` は各席の知識から説明の妥当性を評価します。判断材料は `belief.assessments` に残り、次の投票や夜行動に反映されます。`use_rebuttals=False` で反論の重み付けだけを外せます。
 - `propose_reaction(view)` は、見立てが変わった第三者の感想を返します。感想は新たな証拠として加算しません。発言と推理の流れや比較条件は[反論の設計・検証記録](docs/rebuttals.md)を参照してください。
+
+## 前言を振り返るAIと人外の議論誘導
+
+[特殊Bの固定局面](examples/discussion.py)では、席3が2日目に席1の占い報告を支持します。席1が自分の黒判定先を推しておきながら、決定票を別の席に入れると、席3は翌朝に次のように話します。
+
+> 2日目は席1の話を信じたけど、見直したよ。2日目、席1は自分が●を出した席2を推したのに、初回は席8に投票。提案どおりなら席2が吊れていたよ。席1を疑ってる。
+
+この例では投票を指定しています。席3が誰を支持し、何を根拠に意見を変えるかはAIが決めます。
+
+- `recall(view)` は自分の公開提案、支持した相手、開票済みの自分の票、各日の初回開票前の推定を返します。推理の記録は本人専用です。
+- `propose_plan(view)` が公開する言葉と本人の狙いを決めます。狼は仲間への疑いをそらすか身内を切るかを選び、狂人とスパイは対立を利用し、狐は自分から疑いをそらします。`Plan` 全体をほかの席に渡さないでください。
+- 初回投票で勝敗の見込みが拮抗する場合は、自分が推した席への投票を優先します。新たな判定や狐勝ちの危険があれば別の候補を選べます。
+
+```sh
+python -m examples.discussion
+python -m examples.benchmark --games 2 --seed 71 --samples 8 --jobs 2 --json report.json
+python -m examples.evaluate_discussion report.json --json discussion.json
+```
+
+[終局後の検証ツール](examples/evaluate_discussion.py)は、各発言の直前までの本人視点で提案と狙いを再現し、実際の票と照合します。条件や限界は[思考の一貫性と議論誘導の検証](docs/discussion.md)にまとめています。
 
 ## AI同士の情報共有と騙り
 

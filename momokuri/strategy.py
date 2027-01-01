@@ -10,6 +10,7 @@ from random import Random
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner
+from .claims import records
 from .events import Phase, View
 from .inference import Belief, Evidence, ExecutionRisk, infer
 from .outcome import Preference
@@ -78,11 +79,17 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
 def _priorities(
     view: View, role: Role, belief: Belief, kind: Move, targets: list[int | None],
     risks: dict[int, ExecutionRisk], plan: FoxPlan | None, trust: dict[int, float],
+    declared: int | None = None,
 ) -> dict[int | None, float]:
     """Tactical preferences for statistically close moves, from this seat alone."""
     fox_alive = belief.living_counts(Role.FOX).get(1, 0)
     partner = accused_partner(view) if kind is Move.VOTE else None
     urgency = sum(risk.last_wolf for risk in risks.values())
+    opening = kind is Move.VOTE and view.round == 1
+    whites = set()
+    if opening:
+        whites = {c.target for c in records(view.events).get(view.seat, ())
+                  if c.role is Role.SEER and c.is_wolf is False}
     result = {}
     for target in targets:
         if target is None:
@@ -108,7 +115,8 @@ def _priorities(
             value = 1 - 2 * fox_alive
         elif role in (Role.WOLF, Role.SPY, Role.MADMAN):
             value = fox - wolf + 0.25 * power - risks[target].fox_win
-            if target == partner:
+            if target == partner or (role is Role.WOLF and target == declared
+                                     and dict(view.known_roles).get(target) is Role.WOLF):
                 value += 2.0  # Follow the public sacrifice when the outcomes are close.
         elif role in (Role.BAT, Role.FOX):
             value = wolf
@@ -118,6 +126,13 @@ def _priorities(
             value = wolf + fox * (1 + urgency) - 2 * risks[target].fox_win
         if plan and target == plan.target:
             value += 1.0
+        if opening and not plan:
+            # A small reputation cost can break a close call, never override
+            # the win/draw comparison or force an announced vote in a runoff.
+            if target in whites:
+                value -= 0.2
+            elif target == declared:
+                value += 0.2
         result[target] = value
     return result
 
@@ -145,7 +160,7 @@ def _close(
 def _rank(
     results: dict[int | None, list[Preference | None]],
     priorities: dict[int | None, float],
-    rng: Random, *, plan: FoxPlan | None = None,
+    rng: Random, *, plan: FoxPlan | None = None, declared: int | None = None,
 ) -> tuple[tuple[Option, ...], str]:
     options = []
     for target, runs in results.items():
@@ -182,6 +197,17 @@ def _rank(
     if len(finalists) > 1:
         criterion = "priority" if len({o.priority for o in finalists}) > 1 else "tie"
     winner = max(finalists, key=lambda o: o.priority)
+    # Pairwise closeness isn't transitive. A third option can eliminate
+    # the declared vote even when it ties the eventual winner directly.
+    if declared is not None and winner.target != declared and plan is None:
+        stated = next(o for o in options if o.target == declared)
+        gap = 1 / 16
+        if (stated.win > 0 and stated.priority > winner.priority
+                and stated.win + gap >= winner.win and stated.draw + gap >= winner.draw
+                and stated.team + gap >= winner.team
+                and (stated.win >= winner.win or _close(
+                    results[declared], results[winner.target], Preference.WIN))):
+            winner, criterion = stated, "commitment"
     options.remove(winner)
     return (winner, *options), criterion
 
@@ -215,7 +241,12 @@ def decide(
         plan = fox_plan(belief, voter=view.seat, risks=risks)
     signals = Signals.from_view(view)
     power_trust = {i: score for i, score in trust.items() if i in signals.powers}
-    priority = _priorities(view, role, belief, kind, targets, risks, plan, power_trust)
+    declared = None
+    if kind is Move.VOTE and view.round == 1 and not plan:
+        target = signals.nominations[view.seat]
+        if target in targets and (role is Role.FOX or risks[target].fox_win < 0.30):
+            declared = target
+    priority = _priorities(view, role, belief, kind, targets, risks, plan, power_trust, declared)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -241,6 +272,7 @@ def decide(
         ):
             break
         batch = len(best)
-    ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None)
+    ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
+                               declared=declared)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan)

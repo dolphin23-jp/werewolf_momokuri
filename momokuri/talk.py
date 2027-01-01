@@ -4,13 +4,16 @@ from collections import Counter
 from dataclasses import replace
 from random import Random
 
+from ._diversion import diversion
+from ._plan import Plan, Tactic
 from ._tactics import MIN_CREDIBILITY, fox_plan
-from ._wolf import accused_partner, partner_reading
+from ._wolf import partner_plan, partner_reading
 from .claims import Claim, records
 from .events import (
     Ability, Action, Ballot, Dawn, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
 )
 from .inference import Belief, Contradiction, infer
+from .memory import preface, recall
 from .rebuttal import can_endorse, speeches
 from .roles import Role
 from .votes import describe, pivotal, vote_reasons
@@ -163,8 +166,9 @@ def propose_claim(view: View, *, seed: int = 0) -> Claim | None:
 
 def _argument(
     view: View, belief: Belief, targets: frozenset[int], pressure: Counter,
+    previous: int | None,
 ) -> VoteReason | None:
-    """Choose something the speaker can substantiate in the public log."""
+    """If two public cases are close, continue an existing line of inquiry."""
     cited = {e.reason.actor for e in view.events if isinstance(e, Speech)
              and e.day == view.day and e.reason is not None}
     if len(cited) >= 2:
@@ -175,44 +179,56 @@ def _argument(
         if (reason.day != view.day - 1 or actor not in targets
                 or actor in cited or pressure[actor] >= 2):
             continue
-        p = belief.distribution(actor)
-        hostile = p[Role.WOLF] + p[Role.MADMAN] + p[Role.SPY] + p[Role.FOX]
-        # A change of vote is common. Ask only when the voter's role is
-        # already in doubt. Prioritize a direct conflict with their own CO.
+        hostile = belief.hostility(actor)
         verdict = reason.kind in (ReasonKind.BLACK_DODGE, ReasonKind.WHITE_VOTE)
         if hostile < (0.30 if verdict else 0.45):
             continue
-        candidates[reason] = (verdict, pivotal(reason, view.events), hostile)
+        candidates[reason] = (verdict, pivotal(reason, view.events),
+                              hostile + 0.05 * (actor == previous))
     return max(candidates, key=candidates.get, default=None)
 
 
-def propose_statement(view: View) -> VoteReason | tuple[int, str] | None:
-    """Suggest one nomination, preserving the citation for a public challenge."""
-    if not isinstance(view, View) or view.seat is None:
-        raise ValueError("a seat-specific View is required")
+def _follow_up(view, belief, targets, pressure, previous):
+    """Check for a continuing suspicion or a report that lost our support."""
+    if view.day < 3 or not any(isinstance(e, Speech) and e.actor == view.seat
+                               and (e.trust is not None or e.nomination is not None)
+                               for e in view.events):
+        return None
+    history = recall(view)
+    if not history.outlooks:
+        return None
+    last = history.outlooks[-1]
+    prior, current = dict(last.credibility), belief.credibility()
+    for day, witness in reversed(history.endorsements):
+        if (day == last.day and witness in targets and pressure[witness] < 2
+                and prior.get(witness, 0) >= MIN_CREDIBILITY and current.get(witness, 1) < 0.10
+                and belief.hostility(witness) >= 0.50):
+            return Plan(witness, f"席{witness}の報告は今の状況だと信じにくい。騙りを疑ってる。")
+    if (previous in targets and pressure[previous] < 2 and history.proposals[-1][0] == last.day
+            and dict(last.suspicion).get(previous, 0) >= 0.45 and belief.hostility(previous) >= 0.50
+            and belief.hostility(previous) + 0.05 >= max(map(belief.hostility, targets))):
+        return Plan(previous, f"開票後も席{previous}への疑いが残ってる。今日もここを推したい。")
+    return None
+
+
+def _choose(view, nominations, previous):
     seat = view.seat
-    if view.phase is not Phase.DAY or seat not in view.alive:
-        return None
-    nominations = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
-                   and e.day == view.day and e.nomination is not None}
-    if seat in nominations:
-        return None
     known = dict(view.known_roles)
+    role = known[seat]
     allies = {i for i, r in known.items() if r is Role.WOLF}
     targets = view.alive - {seat} - allies
     pressure = Counter(nominations.values())
-    if (0 in targets and view.variant != "B" and known[seat] not in (Role.FOX, Role.BAT)
+    if (0 in targets and view.variant != "B" and role not in (Role.FOX, Role.BAT)
             and pressure[0] < 2 and any(isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing
                                         for e in view.events)):
-        return 0, "初夜の襲撃先は席0固定。生きていた席0が狐だよ。先に吊ろう。"
-    ledger = records(view.events)
-    reads = {c.target: c.is_wolf for c in ledger.pop(seat, ()) if c.is_wolf is not None}
+        return Plan(0, "初夜の襲撃先は席0固定。生きていた席0が狐だよ。先に吊ろう。")
+    active = records(view.events)
+    ledger = {i: claims for i, claims in active.items() if i != seat}
+    reads = {c.target: c.is_wolf for c in active.get(seat, ()) if c.is_wolf is not None}
     reports = [(actor, c) for actor, history in ledger.items()
                for c in history if c.is_wolf is not None]
-    partner = accused_partner(view)
-    if partner is not None:
-        return partner, f"私の●の席{partner}を吊りたい。"
-    village = known[seat] not in (Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX, Role.BAT)
+    eligible = frozenset(i for i in targets if reads.get(i) is not False)
+    village = role not in (Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX, Role.BAT)
     belief = None
     if village and view.day >= 3 and view.variant != "B":
         belief = infer(view)
@@ -220,64 +236,102 @@ def propose_statement(view: View) -> VoteReason | tuple[int, str] | None:
         if plan:
             if pressure[plan.target] >= 2:
                 return None
-            return (plan.target,
-                    f"席{plan.hold}が最後の狼かも。今日は残して、狐候補の席{plan.target}を吊りたい。")
-    for actor, claim in reports:
-        if actor in targets and claim.target == seat and claim.is_wolf:
-            return actor, f"私に●を出した席{actor}は偽だよ。今日はここを吊りたい。"
+            return Plan(plan.target,
+                        f"席{plan.hold}が最後の狼かも。今日は残して、狐候補の席{plan.target}を吊りたい。")
+
+    wolf_plan = partner_plan(view, eligible) if role is Role.WOLF else None
+    if wolf_plan and wolf_plan.tactic is Tactic.BUS:
+        return wolf_plan
+    # Honor a live result already on record, including a deliberate bluff.
     for target, black in reads.items():
         if black and target in targets:
-            return target, f"私の●の席{target}を吊りたい。"
+            return Plan(target, f"私の●の席{target}を吊りたい。")
+    if role in (Role.MADMAN, Role.SPY, Role.FOX) and (reports or nominations or view.day >= 3):
+        belief = belief or infer(view)
+        redirect = diversion(view, belief, eligible)
+        if redirect:
+            return redirect
     for actor, claim in reports:
-        if actor in targets and reads.get(claim.target) is not None and (
+        if actor in eligible and claim.target == seat and claim.is_wolf:
+            return Plan(actor, f"私に●を出した席{actor}は偽だよ。今日はここを吊りたい。")
+    if wolf_plan:
+        return wolf_plan
+    for actor, claim in reports:
+        if actor in eligible and reads.get(claim.target) is not None and (
             reads[claim.target] != claim.is_wolf
         ):
-            return actor, f"席{claim.target}の判定が私と逆だね。席{actor}に投票したい。"
+            return Plan(actor, f"席{claim.target}の判定が私と逆だね。席{actor}に投票したい。")
 
     if view.day >= 3 and any(r.day == view.day - 1 for r in vote_reasons(view.events)):
         belief = belief or infer(view)
-        # A claimed seer should not campaign against their own public white.
-        eligible = frozenset(i for i in targets if reads.get(i) is not False)
-        reason = _argument(view, belief, eligible, pressure)
+        candidates = eligible
+        if role is Role.MADMAN:
+            candidates = frozenset(i for i in eligible if belief.probability({i: Role.WOLF}) < 0.4)
+        reason = _argument(view, belief, candidates, pressure, previous)
         if reason is not None:
-            return reason
+            return Plan(reason.actor, describe(reason, view.events), reason=reason)
 
-    # A bystander can endorse a credible black report. Limit repetitions,
-    # and avoid encouraging a village win when playing for the wolves.
-    if known[seat] in (Role.WOLF, Role.MADMAN, Role.SPY):
+    if role in (Role.WOLF, Role.MADMAN, Role.SPY):
         return None
-    if not reports:
+    if not reports and previous is None:
         return None
     belief = belief or infer(view)
     trust = belief.credibility()
-    candidates = [(actor, c.target) for actor, c in reports if c.is_wolf and c.target in targets
-                  and c.target not in reads and pressure[c.target] < 2 and trust[actor] >= MIN_CREDIBILITY]
+    candidates = [(actor, c.target) for actor, c in reports if c.is_wolf and c.target in eligible
+                  and c.target not in reads and pressure[c.target] < 2 and trust[actor] >= MIN_CREDIBILITY
+                  and can_endorse(view.variant, active, seat, actor)]
     if candidates:
         chances = {i: belief.probability({i: Role.WOLF}) for _, i in candidates}
-        target = max(chances, key=chances.get)
-        if chances[target] > 0.45:
+        strong = [i for i in chances if chances[i] > 0.45]
+        if strong:
+            target = max(strong, key=lambda i: chances[i] + 0.05 * (i == previous))
             speaker = max((actor for actor, i in candidates if i == target), key=trust.get)
-            return target, f"席{speaker}の判定を信じる。●の席{target}に投票したい。"
-    # Challenge an implausible claimant only when a wolf is a plausible
-    # explanation. A false claim alone can also mean a madman or fox.
+            return Plan(target, f"席{speaker}の判定を信じる。●の席{target}に投票したい。", trust=speaker)
     rivals = [i for i, claims in ledger.items() if claims[-1].role is Role.SEER
-              and i in targets and pressure[i] < 2 and trust[i] < 0.1]
+              and i in eligible and pressure[i] < 2 and trust[i] < 0.1]
     if rivals:
         wolf = max(rivals, key=lambda i: belief.probability({i: Role.WOLF}))
         if belief.probability({wolf: Role.WOLF}) > 0.45:
-            return wolf, f"席{wolf}の占い結果は信じにくい。狼の騙りを疑っているよ。"
+            return Plan(wolf, f"席{wolf}の占い結果は信じにくい。狼の騙りを疑っているよ。")
+    if village:
+        return _follow_up(view, belief, eligible, pressure, previous)
+    return None
+
+
+def propose_plan(view: View) -> Plan | None:
+    """Make one private decision and render only its public justification."""
+    if not isinstance(view, View) or view.seat is None:
+        raise ValueError("a seat-specific View is required")
+    if view.phase is not Phase.DAY or view.seat not in view.alive:
+        return None
+    nominations = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
+                   and e.day == view.day and e.nomination is not None}
+    if view.seat in nominations:
+        return None
+    previous = next((e.nomination for e in reversed(view.events) if isinstance(e, Speech)
+                     and e.actor == view.seat and e.nomination is not None), None)
+    plan = _choose(view, nominations, previous)
+    if plan is None:
+        return None
+    lead = preface(view, plan.target, plan.trust)
+    return replace(plan, previous=previous, text=lead + plan.text)
+
+
+def propose_statement(view: View) -> VoteReason | tuple[int, str] | None:
+    """Compatibility interface preserving the original ballot citation."""
+    plan = propose_plan(view)
+    if plan is not None:
+        return plan.reason or (plan.target, plan.text)
     return None
 
 
 def propose_nomination(view: View) -> tuple[int, str] | None:
-    """Convenience form for clients that only need a target and public text."""
-    proposal = propose_statement(view)
-    if isinstance(proposal, VoteReason):
-        return proposal.actor, describe(proposal, view.events)
-    return proposal
+    """Return just the public target and text, with no strategic information."""
+    plan = propose_plan(view)
+    return (plan.target, plan.text) if plan else None
 
 
-def propose_reaction(view: View) -> str | None:
+def reaction(view: View) -> tuple[str, int | None] | None:
     """Voice a material change of mind immediately after another seat's reply."""
     if not isinstance(view, View) or view.seat is None:
         raise ValueError("a seat-specific View is required")
@@ -334,4 +388,12 @@ def propose_reaction(view: View) -> str | None:
                   f"席{target}が狼の味方というのは、私には考えにくいな。")
     else:
         detail = f"確かに第{reply.round}回の票はその説明と合うね。"
-    return detail + (subject + "は少し弱まったよ。" if shift < 0 else subject + "が強まったよ。")
+    endorses = shift > 0 if reply.kind is RebuttalKind.CONTESTED else shift < 0
+    text = detail + (subject + "は少し弱まったよ。" if shift < 0 else subject + "が強まったよ。")
+    return text, reply.source if endorses else None
+
+
+def propose_reaction(view: View) -> str | None:
+    """Convenience interface returning only the listener's words."""
+    result = reaction(view)
+    return result[0] if result else None

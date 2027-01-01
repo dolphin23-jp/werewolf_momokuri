@@ -3,11 +3,11 @@
 from collections.abc import Callable
 from random import Random
 
-from .events import Phase, View, VoteReason
+from .events import Phase, View
 from .game import Game
 from .rebuttal import propose_rebuttal
 from .strategy import Decision, Move, decide
-from .talk import propose_claim, propose_reaction, propose_statement
+from .talk import propose_claim, propose_plan, reaction
 
 
 def _discuss(game: Game, seed: int) -> None:
@@ -25,9 +25,9 @@ def _discuss(game: Game, seed: int) -> None:
         # Leave room for claims and other replies near the end of the day.
         if not reacted and game.minutes >= 120:
             for listener in order:
-                line = propose_reaction(game.view(listener))
-                if line:
-                    game.speak(listener, line)
+                comment = reaction(game.view(listener))
+                if comment:
+                    game.speak(listener, comment[0], trust=comment[1])
                     reacted = True
                     break
 
@@ -48,16 +48,14 @@ def _discuss(game: Game, seed: int) -> None:
             if game.phase is not Phase.DAY:
                 return
         for seat in order:
-            suggestion = propose_statement(game.view(seat))
-            if suggestion is not None:
-                if isinstance(suggestion, VoteReason):
-                    game.challenge(seat, suggestion)
-                    target = suggestion.actor
+            plan = propose_plan(game.view(seat))
+            if plan is not None:
+                if plan.reason:
+                    game.challenge(seat, plan.reason, recall=True)
                 else:
-                    game.nominate(seat, *suggestion)
-                    target = suggestion[0]
+                    game.nominate(seat, plan.target, plan.text, trust=plan.trust)
                 if game.phase is Phase.DAY:
-                    respond(target)
+                    respond(plan.target)
                 if game.phase is not Phase.DAY:
                     return
         if game.minutes == before:

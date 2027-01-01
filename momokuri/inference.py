@@ -129,6 +129,13 @@ class Belief:
     def distribution(self, seat: int) -> dict[Role, float]:
         return {r: self._mass(self._index.mask(seat, r)) for r in Role}
 
+    def hostility(self, seat: int) -> float:
+        """Probability of a wolf, its helper, or a fox. A bat is separate."""
+        mask = 0
+        for role in (Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX):
+            mask |= self._index.mask(seat, role)
+        return self._mass(mask)
+
     def living_counts(self, role: Role) -> dict[int, float]:
         """Probability distribution of the number of surviving holders of a role."""
         return {

@@ -34,7 +34,7 @@ def _speech_order(events):
             else:
                 kind = "speech"
             text = None if kind in ("challenge", "rebuttal") else e.text
-            yield [e.day, e.actor, kind, e.minutes, text]
+            yield [e.day, e.actor, kind, e.minutes, text, e.trust]
 
 
 def _record(game: Game, seed: int, mode: str) -> dict:
@@ -58,6 +58,7 @@ def _record(game: Game, seed: int, mode: str) -> dict:
     # First declaration per seat and role, independent of repeated reports.
     declared = {(c["actor"], c["role"]) for c in claims if not c["retract"]}
     return {
+        "discussion_version": 1,
         "variant": game.variant, "seed": seed, "mode": mode,
         "roles": [r.value for r in game.roles], "day": game.day,
         "side": game.outcome.side.value, "winners": sorted(game.outcome.winners),
@@ -72,7 +73,7 @@ def _record(game: Game, seed: int, mode: str) -> dict:
             for e in nominations if e.reason is not None
         ],
         "rebuttals": rebuttals,
-        **({"speech_order": list(_speech_order(events))} if rebuttals else {}),
+        **({"speech_order": list(_speech_order(events))} if rebuttals or nominations else {}),
         "whispers": [asdict(w) for w in whispers],
         "ballots": [asdict(e) for e in events if isinstance(e, Ballot)],
         "nights": [asdict(r) for r in game.reports],

@@ -56,6 +56,7 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
         Move.DIVINE: "占い", Move.DEPART: "任務", Move.REVIVE: "蘇生",
     }
     criteria = {
+        "commitment": "僅差のため提案先を優先",
         "fox_risk": "最後の狼を残して狐を優先",
         "forced": "選択肢は1つ", "win": "個人勝利", "draw": "引き分け",
         "team": "所属陣営の勝利", "priority": "役職別の優先度", "tie": "同等の候補",

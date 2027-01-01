@@ -9,6 +9,7 @@ from .events import (
     Ability, Action, Ballot, Claim, Dawn, Howl, Phase, ReasonKind, Rebuttal, RebuttalKind,
     Silence, Speech, View, VoteReason, Whisper,
 )
+from .memory import preface
 from .night import NightReport, Rules, resolve
 from .outcome import Outcome, evaluate
 from .rebuttal import replies
@@ -177,14 +178,14 @@ class Game:
             raise ValueError("a report must concern another seat and a completed night")
         self._say(actor, render(claim), claim=claim)
 
-    def nominate(self, actor: int, target: int, text: str) -> None:
+    def nominate(self, actor: int, target: int, text: str, *, trust: int | None = None) -> None:
         """A public suggestion, independent of the actual secret vote."""
         self._living(target)
         if actor == target:
             raise ValueError("cannot nominate yourself")
-        self._say(actor, text, nomination=target)
+        self._say(actor, text, nomination=target, trust=trust)
 
-    def challenge(self, actor: int, reason: VoteReason) -> None:
+    def challenge(self, actor: int, reason: VoteReason, *, recall: bool = False) -> None:
         """Cite a verifiable past ballot. The speaker may still be bluffing."""
         self._require(Phase.DAY)
         self._living(actor)
@@ -194,7 +195,8 @@ class Game:
                 or reason.actor == actor or reason not in vote_reasons(self._events)):
             raise ValueError("expected a public vote reason about another seat")
         self._living(reason.actor)
-        self._say(actor, describe(reason, self._events), nomination=reason.actor, reason=reason)
+        lead = preface(self.view(actor), reason.actor) if recall else ""
+        self._say(actor, lead + describe(reason, self._events), nomination=reason.actor, reason=reason)
 
     def rebut(self, actor: int, rebuttal: Rebuttal) -> None:
         """Only the challenged seat can answer, citing the public log as it stands."""
@@ -210,21 +212,24 @@ class Game:
             raise ValueError("expected an unanswered accusation and a matching public citation")
         self._say(actor, text, rebuttal=rebuttal)
 
-    def speak(self, actor: int, text: str) -> None:
-        self._say(actor, text)
+    def speak(self, actor: int, text: str, *, trust: int | None = None) -> None:
+        self._say(actor, text, trust=trust)
 
     def _say(
         self, actor: int, text: str, *, claim: Claim | None = None,
         nomination: int | None = None, reason: VoteReason | None = None,
-        rebuttal: Rebuttal | None = None,
+        rebuttal: Rebuttal | None = None, trust: int | None = None,
     ) -> None:
         self._require(Phase.DAY)
         self._living(actor)
         if not isinstance(text, str) or not text.strip():
             raise ValueError("empty speech")
+        if trust is not None and (type(trust) is not int or trust in (actor, nomination)
+                                  or trust not in active_claims(self._events)):
+            raise ValueError("an endorsement must name another claimant outside the nomination")
         text = text.strip()
         cost = min(60, 15 * ((len(text) + 19) // 20), self.minutes)
-        self._events.append(Speech(self.day, actor, text, cost, claim, nomination, reason, rebuttal))
+        self._events.append(Speech(self.day, actor, text, cost, claim, nomination, reason, rebuttal, trust))
         self._elapse(cost)
 
     def silence(self, actor: int) -> None:

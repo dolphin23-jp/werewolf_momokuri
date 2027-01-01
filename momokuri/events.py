@@ -116,6 +116,7 @@ class Speech:
     nomination: int | None = None
     reason: VoteReason | None = None
     rebuttal: Rebuttal | None = None
+    trust: int | None = None  # Explicit public endorsement, never a private score.
 
 
 @dataclass(frozen=True)

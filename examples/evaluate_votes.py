@@ -6,6 +6,7 @@ from collections import Counter, defaultdict, deque
 from pathlib import Path
 
 from momokuri import Claim, Game, Phase, ReasonKind, Rebuttal, RebuttalKind, Role, VoteReason, infer
+from momokuri.votes import describe
 
 
 TARGETS = {
@@ -27,11 +28,12 @@ def _reason(item):
     return reason
 
 
-def _ordered_day(game, streams, on_rebuttal):
+def _ordered_day(game, streams, on_rebuttal, on_nomination):
     """Replay the original speech order so that daily reply ordinals stay valid."""
     order = streams["speech_order"]
     while order and order[0][0] == game.day:
-        day, actor, kind, minutes, text = order.popleft()
+        day, actor, kind, minutes, text, *extra = order.popleft()
+        trust, = extra or [None]
 
         def take(name):
             item = streams[name].popleft() if streams[name] else None
@@ -44,18 +46,20 @@ def _ordered_day(game, streams, on_rebuttal):
             for seat in sorted(game.alive)[:len(game.alive) // 2 + 1]:
                 game.silence(seat)
             continue
+        before = game.view(actor) if on_nomination and kind in ("nomination", "challenge") else None
         if kind == "speech":
-            game.speak(actor, text)
+            game.speak(actor, text, trust=trust)
         elif kind == "claim":
             game.claim(actor, _claim(take("claims")))
         elif kind == "nomination":
-            game.nominate(actor, take("nominations")["target"], text)
+            game.nominate(actor, take("nominations")["target"], text, trust=trust)
         elif kind == "challenge":
             item = take("arguments")
             if item["target"] != take("nominations")["target"]:
                 raise ValueError("投票提案の対象が一致しません")
             text = item["text"]
-            game.challenge(actor, _reason(item))
+            reason = _reason(item)
+            game.challenge(actor, reason, recall=text != describe(reason, game.view().events))
         elif kind == "rebuttal":
             item = take("rebuttals")
             text = item["text"]
@@ -65,13 +69,15 @@ def _ordered_day(game, streams, on_rebuttal):
             raise ValueError(f"不明な発言種別 {kind}")
 
         event = game.view().events[-1]
-        if event.text != text or event.minutes != minutes:
+        if event.text != text or event.minutes != minutes or event.trust != trust:
             raise ValueError("発言内容または消費時間が記録と異なります")
+        if before is not None:
+            on_nomination(before, event)
         if kind == "rebuttal" and on_rebuttal is not None:
             on_rebuttal(game, event)
 
 
-def _snapshots(row, on_rebuttal=None):
+def _snapshots(row, on_rebuttal=None, on_nomination=None):
     """Yield public views. A trusted observer may inspect each reply just after it is sent."""
     game = Game(row["variant"], seed=row["seed"], roles=tuple(map(Role, row["roles"])))
     streams = {}
@@ -104,7 +110,7 @@ def _snapshots(row, on_rebuttal=None):
             break
         day = game.day
         if streams:
-            _ordered_day(game, streams, on_rebuttal)
+            _ordered_day(game, streams, on_rebuttal, on_nomination)
         else:
             for c in row["claims"]:
                 if c["day"] == day:
