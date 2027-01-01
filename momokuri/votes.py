@@ -118,7 +118,9 @@ def describe(reason: VoteReason, events: Iterable[object]) -> str:
     claim = "自分が●を出した" if reason.kind is ReasonKind.BLACK_DODGE else ""
     fact = f"{when}、席{actor}は{claim}席{other}を推したのに、初回は席{target}に投票。"
     if pivotal(reason, events):
-        return fact + f"提案どおりなら席{other}が吊れていたよ。席{actor}を疑ってる。"
+        timing = "初回で" if any(isinstance(e, Ballot) and e.day == reason.day
+                                 and e.round > 1 for e in events) else ""
+        return fact + f"提案どおりなら{timing}席{other}が吊れていたよ。席{actor}を疑ってる。"
     return fact + f"席{actor}が気になる。投票先が違ったのはどうして？"
 
 

@@ -7,8 +7,11 @@ from random import Random
 from ._tactics import MIN_CREDIBILITY, fox_plan
 from ._wolf import accused_partner, partner_reading
 from .claims import Claim, records
-from .events import Ability, Action, Ballot, Dawn, Phase, ReasonKind, Speech, View, VoteReason, Whisper
+from .events import (
+    Ability, Action, Ballot, Dawn, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
+)
 from .inference import Belief, Contradiction, infer
+from .rebuttal import can_endorse, speeches
 from .roles import Role
 from .votes import describe, pivotal, vote_reasons
 
@@ -272,3 +275,63 @@ def propose_nomination(view: View) -> tuple[int, str] | None:
     if isinstance(proposal, VoteReason):
         return proposal.actor, describe(proposal, view.events)
     return proposal
+
+
+def propose_reaction(view: View) -> str | None:
+    """Voice a material change of mind immediately after another seat's reply."""
+    if not isinstance(view, View) or view.seat is None:
+        raise ValueError("a seat-specific View is required")
+    if view.phase is not Phase.DAY or view.seat not in view.alive or not view.events:
+        return None
+    event = view.events[-1]
+    if not isinstance(event, Speech) or not event.rebuttal:
+        return None
+    reply = event.rebuttal
+    question = speeches(view.events, event.day)[reply.reply_to - 1]
+    if (view.seat in (question.actor, event.actor, reply.source)
+            or (question.reason and view.seat in (question.reason.target, question.reason.other))
+            or reply.kind in (RebuttalKind.CHANGE, RebuttalKind.BREAK_TIE)):
+        return None
+    after = infer(view)
+    assessment = next((a for a in after.assessments if a.actor == event.actor
+                       and a.day == event.day and a.reply == reply), None)
+    if not assessment or not assessment.points:
+        return None
+    before = infer(replace(view, events=view.events[:-1], minutes=view.minutes + event.minutes))
+    actor = event.actor
+    if reply.kind in (RebuttalKind.WHITE_REPORT, RebuttalKind.MEDIUM_REPORT):
+        roles = (Role.WOLF,)
+        subject = f"席{actor}が狼という見方"
+    else:
+        roles = (Role.WOLF, Role.SPY, Role.MADMAN, Role.FOX)
+        subject = f"席{actor}への疑い"
+    left, right = before.distribution(actor), after.distribution(actor)
+    shift = sum(right[r] - left[r] for r in roles)
+    if abs(shift) < 0.025 or shift * assessment.points <= 0:
+        return None
+    ledger = records(view.events)
+    for c in ledger.get(view.seat, ()):
+        if c.target == actor and c.is_wolf is not None and c.is_wolf != (shift > 0):
+            return None
+    if reply.kind is RebuttalKind.CONTESTED:
+        detail = (f"席{reply.source}の騙りを疑うのは分かる。" if shift < 0 else
+                  f"席{reply.source}の報告を私は信用してる。そこを吊りに行ったのは気になるね。")
+        if shift > 0 and not can_endorse(view.variant, ledger, view.seat, reply.source):
+            return None
+    elif reply.kind is RebuttalKind.OPENING_FOX:
+        detail = "初夜を生き延びた席0を先に吊るのは納得だよ。"
+    elif reply.source is not None:
+        if shift < 0 and not can_endorse(view.variant, ledger, view.seat, reply.source):
+            return None
+        detail = (f"席{reply.source}の報告は私も信用してる。" if shift < 0 else
+                  f"その説明は席{reply.source}の報告頼みだね。私はそこを信用できない。")
+    elif reply.kind is RebuttalKind.LAST_WOLF:
+        detail = ("あの時点なら狐を警戒するのも分かる。" if shift < 0 else
+                  "あそこで最後の狼を吊って狐が勝つ展開は考えにくいな。")
+    elif reply.kind is RebuttalKind.NON_WOLF:
+        target = question.reason.target
+        detail = (f"席{target}が狼の味方という読みは分かる。" if shift < 0 else
+                  f"席{target}が狼の味方というのは、私には考えにくいな。")
+    else:
+        detail = f"確かに第{reply.round}回の票はその説明と合うね。"
+    return detail + (subject + "は少し弱まったよ。" if shift < 0 else subject + "が強まったよ。")

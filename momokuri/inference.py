@@ -1,14 +1,15 @@
 """Seat-local role inference. The only input from a match is an immutable View."""
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from math import fsum, log2
 from random import Random
 
 from ._constraints import among, counts, night_mask, status_mask
+from ._reassessment import Assessment, reassess
 from ._rosters import RosterIndex, index
 from ._testimony import testimony
-from .events import Ability, Action, Ballot, Dawn, View, VoteReason, Whisper
+from .events import Ability, Action, Ballot, Dawn, Speech, View, VoteReason, Whisper
 from .roles import Role
 from .votes import vote_factors
 
@@ -80,6 +81,7 @@ class Belief:
     _groups: tuple[tuple[int, float], ...] = field(repr=False)
     _support: tuple[tuple[int, int], ...] = field(repr=False)
     vote_reasons: tuple[VoteReason, ...] = ()
+    assessments: tuple[Assessment, ...] = ()
 
     def credibility(self) -> dict[int, float]:
         """Mass compatible with each other speaker's card and entire active story."""
@@ -145,7 +147,7 @@ class Belief:
 
 def _weighted_groups(
     idx: RosterIndex, possible: int, spy_rate: float, evidence: Iterable[Evidence],
-    reports: list[tuple[int, int]],
+    reports: list[tuple[int, float]],
 ) -> tuple[tuple[int, float], ...]:
     # Group by additive log weights instead of keeping a float per full assignment.
     scores = {0: possible}
@@ -215,7 +217,7 @@ _ACTOR = {
 
 def infer(
     view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
-    use_votes: bool = True,
+    use_votes: bool = True, use_rebuttals: bool = True,
 ) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
@@ -282,6 +284,13 @@ def infer(
         raise Contradiction("unmatched night actions or inconsistent living seats")
     reports, support = testimony(idx, view) if use_claims else ([], {})
     votes, reasons = vote_factors(idx, view.events, view.seat, use_claims) if use_votes else ([], ())
+    evidence = tuple(evidence)
     groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes)
-    return Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups,
-                  tuple(support.items()), reasons)
+    prior = Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups,
+                   tuple(support.items()), reasons)
+    if not use_rebuttals or not any(isinstance(e, Speech) and e.rebuttal for e in view.events):
+        return prior
+    factors, assessments = reassess(view, prior, use_claims=use_claims, use_votes=use_votes)
+    if factors:
+        groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes + factors)
+    return replace(prior, _groups=groups, assessments=assessments)

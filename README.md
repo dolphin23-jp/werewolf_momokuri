@@ -14,6 +14,7 @@ python -m examples.strategy --variant B --seed 31 --detail --review 3
 python -m examples.benchmark --variant A --games 2 --seed 31 --json report.json
 python -m examples.fox
 python -m examples.debate
+python -m examples.rebuttal
 python -m examples.inference
 python -m examples.spy
 python -m unittest discover -v
@@ -74,6 +75,24 @@ python -m examples.evaluate_votes report.json --json scores.json
 - `vote_reasons(view.events)` で公開記録から引用できる事例を取得できます。`belief.vote_reasons` は本人の行動を除いた一覧です。提案と投票が違うだけで人外とは断定しません。個々の事例をどの程度重く扱うかは[検証記録](docs/vote-evidence.md)を参照してください。
 - 自動対戦は `propose_statement(view)` の返り値を使います。`VoteReason` の場合は `game.challenge(席, 根拠)` で公開記録との一致を検査して発言します。通常の提案は `game.nominate(席, 対象, 本文)`、発言を控える場合は `None` です。`propose_nomination` では従来どおり対象と本文だけを取得できます。
 - ベンチマークのJSONには根拠付きの発言を `arguments` として記録します。[採点ツール](examples/evaluate_votes.py)は同じ対局を再生し、3日目以降の各朝に投票情報を加えた場合と外した場合の推定誤差を比べます。
+
+## 指摘に答え、第三者が見立てを変える
+
+[特殊Bの実行例](examples/rebuttal.py)では、初票が宣言と違った席1が再投票を示して反論します。席3は席1が狼である確率を10.7%から8.4%に下げました。霊能結果を知る席5は同じ発言を聞いて6.2%から4.9%に下げました。
+
+> 席7　2日目、席1は席2を推したのに、初回は席6に投票。提案どおりなら初回で席2が吊れていたよ。席1を疑ってる。<br>
+> 席1　席7、初回は席6だけど、第2回は提案どおり席2に入れたよ。席2をかばうつもりはなかったよ。<br>
+> 席3　確かに第2回の票はその説明と合うね。席1への疑いは少し弱まったよ。
+
+```sh
+python -m examples.rebuttal
+python -m examples.strategy --variant F --seed 77 --detail
+python -m examples.evaluate_rebuttals report.json --json responses.json
+```
+
+- `propose_rebuttal(view)` は自分が受けた投票の指摘に答えます。黒判定や通常の投票提案には、引用できる占い・霊能報告がある場合に反論します。`game.rebut(席, 反論)` が公開記録と照合します。返答によって投票先や提案先は変わりません。
+- `infer(view)` は各席の知識から説明の妥当性を評価します。判断材料は `belief.assessments` に残り、次の投票や夜行動に反映されます。`use_rebuttals=False` で反論の重み付けだけを外せます。
+- `propose_reaction(view)` は、見立てが変わった第三者の感想を返します。感想は新たな証拠として加算しません。発言と推理の流れや比較条件は[反論の設計・検証記録](docs/rebuttals.md)を参照してください。
 
 ## AI同士の情報共有と騙り
 

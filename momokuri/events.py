@@ -82,6 +82,30 @@ class VoteReason:
     other: int | None = None
 
 
+class RebuttalKind(StrEnum):
+    RETURN = auto()
+    EARLIER = auto()
+    BREAK_TIE = auto()
+    NON_WOLF = auto()
+    FOLLOW_BLACK = auto()
+    CONTESTED = auto()
+    OPENING_FOX = auto()
+    LAST_WOLF = auto()
+    CHANGE = auto()
+    WHITE_REPORT = auto()
+    MEDIUM_REPORT = auto()
+
+
+@dataclass(frozen=True)
+class Rebuttal:
+    """Reply to a one-based Speech number within this day, not an event index."""
+
+    reply_to: int
+    kind: RebuttalKind
+    source: int | None = None  # Seat whose report is being cited.
+    round: int | None = None  # Another round of the challenged ballot.
+
+
 @dataclass(frozen=True)
 class Speech:
     day: int
@@ -91,6 +115,7 @@ class Speech:
     claim: Claim | None = None
     nomination: int | None = None
     reason: VoteReason | None = None
+    rebuttal: Rebuttal | None = None
 
 
 @dataclass(frozen=True)

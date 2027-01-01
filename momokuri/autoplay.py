@@ -5,13 +5,32 @@ from random import Random
 
 from .events import Phase, View, VoteReason
 from .game import Game
+from .rebuttal import propose_rebuttal
 from .strategy import Decision, Move, decide
-from .talk import propose_claim, propose_statement
+from .talk import propose_claim, propose_reaction, propose_statement
 
 
 def _discuss(game: Game, seed: int) -> None:
     order = sorted(game.alive)
     Random(f"speakers:{seed}:{game.day}").shuffle(order)
+    reacted = False
+
+    def respond(actor):
+        nonlocal reacted
+        reply = propose_rebuttal(game.view(actor))
+        if reply is None:
+            return
+        game.rebut(actor, reply)
+        # The public reaction is commentary, never another accusation.
+        # Leave room for claims and other replies near the end of the day.
+        if not reacted and game.minutes >= 120:
+            for listener in order:
+                line = propose_reaction(game.view(listener))
+                if line:
+                    game.speak(listener, line)
+                    reacted = True
+                    break
+
     # Finish a round of claims before responding. A nomination may prompt
     # another disclosure. Every accepted message consumes the game's clock.
     while game.phase is Phase.DAY:
@@ -25,12 +44,20 @@ def _discuss(game: Game, seed: int) -> None:
         if game.minutes != before:
             continue
         for seat in order:
+            respond(seat)
+            if game.phase is not Phase.DAY:
+                return
+        for seat in order:
             suggestion = propose_statement(game.view(seat))
             if suggestion is not None:
                 if isinstance(suggestion, VoteReason):
                     game.challenge(seat, suggestion)
+                    target = suggestion.actor
                 else:
                     game.nominate(seat, *suggestion)
+                    target = suggestion[0]
+                if game.phase is Phase.DAY:
+                    respond(target)
                 if game.phase is not Phase.DAY:
                     return
         if game.minutes == before:

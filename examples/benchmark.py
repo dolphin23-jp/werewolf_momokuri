@@ -8,13 +8,33 @@ from dataclasses import asdict
 from pathlib import Path
 from statistics import fmean
 
-from momokuri import Ballot, Cause, Game, Role, Side, Speech, Whisper
+from momokuri import Ballot, Cause, Game, Role, Side, Silence, Speech, Whisper
 from momokuri.autoplay import play
 from momokuri.claims import NAMES
 
 
 MODES = ("silent", "talk")
 SIDE_NAMES = {Side.VILLAGE: "村", Side.WOLVES: "狼", Side.FOX: "狐", Side.DRAW: "引分"}
+
+
+def _speech_order(events):
+    """Each typed entry consumes the next record of its kind; keep text only once."""
+    for e in events:
+        if isinstance(e, Silence):
+            yield [e.day, None, "silence", 120, None]
+        elif isinstance(e, Speech):
+            if e.rebuttal is not None:
+                kind = "rebuttal"
+            elif e.reason is not None:
+                kind = "challenge"
+            elif e.nomination is not None:
+                kind = "nomination"
+            elif e.claim is not None:
+                kind = "claim"
+            else:
+                kind = "speech"
+            text = None if kind in ("challenge", "rebuttal") else e.text
+            yield [e.day, e.actor, kind, e.minutes, text]
 
 
 def _record(game: Game, seed: int, mode: str) -> dict:
@@ -27,6 +47,10 @@ def _record(game: Game, seed: int, mode: str) -> dict:
         for e in events if isinstance(e, Speech) and e.claim is not None
     ]
     nominations = [e for e in events if isinstance(e, Speech) and e.nomination is not None]
+    rebuttals = [
+        {"day": e.day, "actor": e.actor, "text": e.text, **asdict(e.rebuttal)}
+        for e in events if isinstance(e, Speech) and e.rebuttal is not None
+    ]
     # Read each message at the sender only. Recipients also have a copy.
     whispers = sorted((w for i, role in enumerate(game.roles) if role is Role.WOLF
                        for w in game.view(i).private if isinstance(w, Whisper) and w.actor == i),
@@ -47,6 +71,8 @@ def _record(game: Game, seed: int, mode: str) -> dict:
              "text": e.text, "reason": asdict(e.reason)}
             for e in nominations if e.reason is not None
         ],
+        "rebuttals": rebuttals,
+        **({"speech_order": list(_speech_order(events))} if rebuttals else {}),
         "whispers": [asdict(w) for w in whispers],
         "ballots": [asdict(e) for e in events if isinstance(e, Ballot)],
         "nights": [asdict(r) for r in game.reports],
@@ -78,7 +104,8 @@ def _summary(rows: list[dict]) -> dict:
     sides = Counter(row["side"] for row in rows)
     co = sum(row["co"] for row in rows)
     bluffs = sum(row["bluffs"] for row in rows)
-    kinds = Counter(a["reason"]["kind"] for row in rows for a in row["arguments"])
+    kinds = Counter(a["reason"]["kind"] for row in rows for a in row.get("arguments", ()))
+    replies = Counter(r["kind"] for row in rows for r in row.get("rebuttals", ()))
     nights = [night for row in rows for night in row["nights"]]
     survivors = Counter(row["roles"][i] for row in rows for i in row["alive"])
     causes = Counter(cause for night in nights for _, cause in night["deaths"])
@@ -93,7 +120,9 @@ def _summary(rows: list[dict]) -> dict:
         "games_with_bluffs": _rate(sum(r["bluffs"] > 0 for r in rows), n),
         "bluff_share": _rate(bluffs, co),
         "arguments": kinds.total(), "argument_kinds": dict(sorted(kinds.items())),
-        "games_with_arguments": _rate(sum(bool(r["arguments"]) for r in rows), n),
+        "games_with_arguments": _rate(sum(bool(r.get("arguments")) for r in rows), n),
+        "rebuttals": replies.total(), "rebuttal_kinds": dict(sorted(replies.items())),
+        "games_with_rebuttals": _rate(sum(bool(r.get("rebuttals")) for r in rows), n),
         "bat_survival": _rate(survivors[Role.BAT], dealt[Role.BAT]),
         "substitutions": _rate(causes[Cause.SUBSTITUTE], dealt[Role.SLAVE]),
         "revivals": _rate(sum(r["revived"] is not None for r in nights),
@@ -173,6 +202,7 @@ def print_summary(report: dict) -> None:
                   f"　騙りがあった局 {_show(data['games_with_bluffs'])}")
             print(f"  根拠付きの投票提案 {data['arguments']}件"
                   f"　提案があった局 {_show(data['games_with_arguments'])}")
+            print(f"  反論 {data['rebuttals']}件　反論があった局 {_show(data['games_with_rebuttals'])}")
             metric, description = {
                 "A": ("bat_survival", "蝙蝠の終局時生存"),
                 "B": ("substitutions", "奴隷が身代わりになった局"),
