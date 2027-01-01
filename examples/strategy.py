@@ -5,7 +5,7 @@ from collections import Counter
 from collections.abc import Iterator
 
 from momokuri import Ballot, Dawn, Decision, Game, Howl, Move, Side, Speech, View, decide
-from momokuri import autoplay
+from momokuri import IntentKind, autoplay
 
 
 def play(
@@ -68,6 +68,13 @@ def decision_log(view: View, decision: Decision) -> Iterator[str]:
         yield "  申告と全報告が成立する確率　" + "　".join(
             f"席{i} {score:.1%}" for i, score in decision.credibility
         )
+    if decision.kind is Move.VOTE and view.round == 1:
+        motives = {IntentKind.DEFEND: "擁護", IntentKind.BUS: "身内切り", IntentKind.STEER: "議論誘導"}
+        for read in decision.intents:
+            action = (f"席{read.focus}を吊る提案" if read.kind is IntentKind.BUS else
+                      f"席{read.focus}を疑う席{read.target}を吊る提案")
+            yield (f"  席{view.seat}の推測　{read.day}日目の発言{read.number}で"
+                   f"席{read.actor}が{action}。{motives[read.kind]}の可能性。")
     if decision.plan:
         yield f"  狐警戒　席{decision.plan.hold}を残し、席{decision.plan.target}を優先候補に"
     risks = dict(decision.risks)

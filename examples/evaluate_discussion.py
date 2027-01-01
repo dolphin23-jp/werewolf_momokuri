@@ -23,14 +23,16 @@ def _lines(row):
         if view.seat != event.actor or view.day != event.day or view.phase is not Phase.DAY:
             raise ValueError("発言前の本人の視点が必要です")
         plan = propose_plan(view)
-        actual = event.nomination, event.text, event.reason, event.trust
-        if plan is None or (plan.target, plan.text, plan.reason, plan.trust) != actual:
+        actual = event.nomination, event.text, event.reason, event.trust, event.cites
+        if plan is None or (plan.target, plan.text, plan.reason, plan.trust, plan.cites) != actual:
             raise ValueError(f"{event.day}日目の席{event.actor}の提案を再現できません")
         lines.append({
             "variant": view.variant, "seed": row["seed"], "day": event.day,
             "actor": event.actor, "role": dict(view.known_roles)[event.actor].value,
             "target": plan.target, "focus": plan.focus, "text": event.text,
             "tactic": plan.tactic.value if plan.tactic is not None else None,
+            "read": plan.read.kind.value if plan.read else None,
+            "cites": plan.cites,
             "previous": plan.previous, "previous_alive": plan.previous in view.alive,
         })
 

@@ -13,6 +13,7 @@ from ._wolf import accused_partner
 from .claims import records
 from .events import Phase, View
 from .inference import Belief, Evidence, ExecutionRisk, infer
+from .intents import IntentRead
 from .outcome import Preference
 from .roles import Role
 
@@ -49,6 +50,7 @@ class Decision:
     risks: tuple[tuple[int, ExecutionRisk], ...] = ()
     credibility: tuple[tuple[int, float], ...] = ()
     plan: FoxPlan | None = None
+    intents: tuple[IntentRead, ...] = ()
 
     @property
     def target(self) -> int | None:
@@ -275,4 +277,4 @@ def decide(
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
-                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan)
+                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents)

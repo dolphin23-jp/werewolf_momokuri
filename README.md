@@ -16,6 +16,7 @@ python -m examples.fox
 python -m examples.debate
 python -m examples.rebuttal
 python -m examples.discussion
+python -m examples.intents
 python -m examples.inference
 python -m examples.spy
 python -m unittest discover -v
@@ -114,6 +115,22 @@ python -m examples.evaluate_discussion report.json --json discussion.json
 ```
 
 [終局後の検証ツール](examples/evaluate_discussion.py)は、各発言の直前までの本人視点で提案と狙いを再現し、実際の票と照合します。条件や限界は[思考の一貫性と議論誘導の検証](docs/discussion.md)にまとめています。
+
+## 誰をかばい、いつ疑い始めたか
+
+[特殊Bの例](examples/intents.py)では、2日目に席1が、席2に黒を出した占い師を疑います。翌日、複数人が席2を疑った後で、席1も席2の処刑を提案します。これを見た席3が意見を述べます。
+
+> 2日目、席1は席2に●を出した席4を疑ってたよね。3日目は席2に疑いが集まってから、吊りたいと言い出した。身内切りもありそう。私は席1を疑ってる。
+
+- `infer(view).intents` に、その席が読んだ擁護・身内切り・議論誘導の根拠が残ります。`infer(view, use_intents=False)` で同じ局面から意図による補正だけを外せます。
+- 村側のAIは、意図を疑った相手を投票候補に挙げる際、根拠になった発言を引用できます。`Plan.read` は本人の推測です。公開するのは本文、候補と引用先の `Plan.cites` です。
+- [検証ツール](examples/evaluate_intents.py)は各日の初票前に生存中の村側AIがどう読んだかを再現し、終局後に実際の役職と戦術に照らして集計します。判定条件と検証結果は[意図の推理](docs/intents.md)にまとめています。
+
+```sh
+python -m examples.intents
+python -m examples.benchmark --games 2 --seed 201 --samples 8 --jobs 2 --json games.json
+python -m examples.evaluate_intents games.json --json intents.json
+```
 
 ## AI同士の情報共有と騙り
 

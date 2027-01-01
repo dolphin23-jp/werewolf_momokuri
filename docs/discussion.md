@@ -53,7 +53,7 @@ plan = propose_plan(game.view(seat))
 if plan and plan.reason:
     game.challenge(seat, plan.reason, recall=True)
 elif plan:
-    game.nominate(seat, plan.target, plan.text, trust=plan.trust)
+    game.nominate(seat, plan.target, plan.text, trust=plan.trust, cites=plan.cites)
 ```
 
 ```sh
@@ -61,9 +61,11 @@ python -m examples.benchmark --games 10 --seed 71 --samples 8 --jobs 2 --json ga
 python -m examples.evaluate_discussion games.json --json discussion.json
 ```
 
-開始シードを101に変更して別の10組も検証する。新しい対戦記録の `discussion_version` は1。旧形式でも投票や反論の評価を続けられる。議論の検証では新しい形式を用い、各席の提案直前の視点から計画を再構成し、対象・本文・投票の引用・支持先の全項目が一致することを検査する。終局後のJSONには実配役と戦術を含むため、進行中の観戦画面には渡さない。
+開始シードを101に変更して別の10組も検証する。新しい対戦記録の `discussion_version` は1。旧形式でも投票や反論の評価を続けられる。議論の検証では新しい形式を用い、各席の提案直前の視点から計画を再構成し、対象・本文・投票や提案の引用・支持先の全項目が一致することを検査する。終局後のJSONには実配役と戦術を含むため、進行中の観戦画面には渡さない。
 
 ## 特殊Bの実戦例
+
+以下は[意図の推理](intents.md)を導入する前の[58befca](https://github.com/dolphin23-jp/werewolf_momokuri/tree/58befca0560b00a15617dd46bf83ba8aa41dc4dc)での記録。後の版では同じシードでも推理や投票が変わる。元の提案を厳密に再現するときは記録を生成した版を使う。
 
 `python -m examples.strategy --variant B --seed 75 --samples 8 --detail` で再現できる。ここからは終局後に公開される配役を含む。
 

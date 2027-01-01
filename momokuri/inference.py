@@ -10,6 +10,7 @@ from ._reassessment import Assessment, reassess
 from ._rosters import RosterIndex, index
 from ._testimony import testimony
 from .events import Ability, Action, Ballot, Dawn, Speech, View, VoteReason, Whisper
+from .intents import IntentRead, read_intents
 from .roles import Role
 from .votes import vote_factors
 
@@ -82,6 +83,7 @@ class Belief:
     _support: tuple[tuple[int, int], ...] = field(repr=False)
     vote_reasons: tuple[VoteReason, ...] = ()
     assessments: tuple[Assessment, ...] = ()
+    intents: tuple[IntentRead, ...] = ()
 
     def credibility(self) -> dict[int, float]:
         """Mass compatible with each other speaker's card and entire active story."""
@@ -224,7 +226,7 @@ _ACTOR = {
 
 def infer(
     view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
-    use_votes: bool = True, use_rebuttals: bool = True,
+    use_votes: bool = True, use_rebuttals: bool = True, use_intents: bool = True,
 ) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
@@ -295,9 +297,15 @@ def infer(
     groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes)
     prior = Belief(possible.bit_count(), tuple(deductions), alive, idx, possible, groups,
                    tuple(support.items()), reasons)
-    if not use_rebuttals or not any(isinstance(e, Speech) and e.rebuttal for e in view.events):
-        return prior
-    factors, assessments = reassess(view, prior, use_claims=use_claims, use_votes=use_votes)
+    factors, assessments = [], ()
+    if use_rebuttals and any(isinstance(e, Speech) and e.rebuttal for e in view.events):
+        factors, assessments = reassess(view, prior, use_claims=use_claims, use_votes=use_votes)
+    # Neither a reaction nor an inferred motive can corroborate another
+    # interpretation of the same exchange. Start both from the baseline.
+    intents = ()
+    if use_intents and use_claims and use_votes:
+        adjustments, intents = read_intents(view, prior)
+        factors.extend(adjustments)
     if factors:
         groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes + factors)
-    return replace(prior, _groups=groups, assessments=assessments)
+    return replace(prior, _groups=groups, assessments=assessments, intents=intents)

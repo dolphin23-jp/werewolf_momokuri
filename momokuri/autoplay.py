@@ -53,7 +53,7 @@ def _discuss(game: Game, seed: int) -> None:
                 if plan.reason:
                     game.challenge(seat, plan.reason, recall=True)
                 else:
-                    game.nominate(seat, plan.target, plan.text, trust=plan.trust)
+                    game.nominate(seat, plan.target, plan.text, trust=plan.trust, cites=plan.cites)
                 if game.phase is Phase.DAY:
                     respond(plan.target)
                 if game.phase is not Phase.DAY:

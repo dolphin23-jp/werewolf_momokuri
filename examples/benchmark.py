@@ -65,7 +65,8 @@ def _record(game: Game, seed: int, mode: str) -> dict:
         "alive": sorted(game.alive), "departed": sorted(game.departed),
         "claims": claims, "co": len(declared),
         "bluffs": sum(game.roles[i] != role for i, role in declared),
-        "nominations": [{"day": e.day, "actor": e.actor, "target": e.nomination}
+        "nominations": [{"day": e.day, "actor": e.actor, "target": e.nomination,
+                         **({"cites": e.cites} if e.cites else {})}
                         for e in nominations],
         "arguments": [
             {"day": e.day, "actor": e.actor, "target": e.nomination,

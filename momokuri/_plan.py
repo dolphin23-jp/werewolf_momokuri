@@ -4,6 +4,7 @@ from dataclasses import KW_ONLY, dataclass
 from enum import StrEnum, auto
 
 from .events import VoteReason
+from .intents import IntentRead
 
 
 class Tactic(StrEnum):
@@ -23,3 +24,8 @@ class Plan:
     trust: int | None = None
     reason: VoteReason | None = None
     previous: int | None = None
+    read: IntentRead | None = None
+
+    @property
+    def cites(self) -> tuple[int, int] | None:
+        return self.read.citation if self.read else None

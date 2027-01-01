@@ -10,6 +10,7 @@ from .events import (
 )
 from .game import Game
 from .inference import Belief, Contradiction, Deduction, Evidence, ExecutionRisk, infer
+from .intents import IntentKind, IntentRead, describe_intent
 from .memory import Memory, Outlook, recall
 from .night import Cause, NightReport, Rules
 from .outcome import Outcome, Preference, Side, evaluate
@@ -20,6 +21,7 @@ from .talk import propose_claim, propose_nomination, propose_plan, propose_react
 from .votes import vote_reasons
 
 __all__ = [
+    "IntentKind", "IntentRead", "describe_intent",
     "Memory", "Outlook", "Plan", "Tactic", "propose_plan", "recall",
     "Assessment", "Rebuttal", "RebuttalKind", "propose_rebuttal", "propose_reaction",
     "ReasonKind", "VoteReason", "vote_reasons",

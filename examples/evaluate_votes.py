@@ -52,7 +52,9 @@ def _ordered_day(game, streams, on_rebuttal, on_nomination):
         elif kind == "claim":
             game.claim(actor, _claim(take("claims")))
         elif kind == "nomination":
-            game.nominate(actor, take("nominations")["target"], text, trust=trust)
+            item = take("nominations")
+            cites = tuple(item["cites"]) if "cites" in item else None
+            game.nominate(actor, item["target"], text, trust=trust, cites=cites)
         elif kind == "challenge":
             item = take("arguments")
             if item["target"] != take("nominations")["target"]:
@@ -77,7 +79,7 @@ def _ordered_day(game, streams, on_rebuttal, on_nomination):
             on_rebuttal(game, event)
 
 
-def _snapshots(row, on_rebuttal=None, on_nomination=None):
+def _snapshots(row, on_rebuttal=None, on_nomination=None, on_first_ballot=None):
     """Yield public views. A trusted observer may inspect each reply just after it is sent."""
     game = Game(row["variant"], seed=row["seed"], roles=tuple(map(Role, row["roles"])))
     streams = {}
@@ -126,6 +128,10 @@ def _snapshots(row, on_rebuttal=None, on_nomination=None):
             yield game.view()
         for ballot in row["ballots"]:
             if ballot["day"] == day:
+                if on_first_ballot and ballot["round"] == 1:
+                    if game.phase is Phase.DAY:
+                        game.open_voting()
+                    on_first_ballot(game)
                 for voter, target in ballot["votes"]:
                     game.vote(voter, target)
     if citations:
@@ -157,7 +163,7 @@ def evaluate(report: dict) -> dict:
         try:
             for view in _snapshots(row):
                 counts["snapshots"] += 1
-                beliefs = [infer(view, use_votes=enabled) for enabled in (False, True)]
+                beliefs = [infer(view, use_votes=enabled, use_intents=False) for enabled in (False, True)]
                 for seat in sorted(view.alive):
                     predictions = [b.distribution(seat) for b in beliefs]
                     truth = Role(row["roles"][seat])

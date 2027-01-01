@@ -117,6 +117,7 @@ class Speech:
     reason: VoteReason | None = None
     rebuttal: Rebuttal | None = None
     trust: int | None = None  # Explicit public endorsement, never a private score.
+    cites: tuple[int, int] | None = None  # Day and one-based speech number of a questioned proposal.
 
 
 @dataclass(frozen=True)

@@ -13,6 +13,7 @@ from .events import (
     Ability, Action, Ballot, Dawn, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
 )
 from .inference import Belief, Contradiction, infer
+from .intents import IntentKind, describe_intent
 from .memory import preface, recall
 from .rebuttal import can_endorse, speeches
 from .roles import Role
@@ -211,6 +212,25 @@ def _follow_up(view, belief, targets, pressure, previous):
     return None
 
 
+def _question_motive(view, belief, targets, pressure, previous):
+    cited = {e.cites for e in view.events if isinstance(e, Speech) and e.cites}
+    if any(isinstance(e, Speech) and e.day == view.day and e.cites for e in view.events):
+        return None
+    choices = {}
+    for read in belief.intents:
+        if (read.actor not in targets or read.day < view.day - 1 or read.citation in cited
+                or pressure[read.actor] >= 2):
+            continue
+        chance = belief.hostility(read.actor)
+        sacrifice = read.kind is IntentKind.BUS
+        if chance >= (0.25 if sacrifice else 0.40):
+            choices[read] = (sacrifice, read.points, chance + 0.05 * (read.actor == previous))
+    if choices:
+        read = max(choices, key=choices.get)
+        return Plan(read.actor, describe_intent(read), read=read)
+    return None
+
+
 def _choose(view, nominations, previous):
     seat = view.seat
     known = dict(view.known_roles)
@@ -262,6 +282,12 @@ def _choose(view, nominations, previous):
         ):
             return Plan(actor, f"席{claim.target}の判定が私と逆だね。席{actor}に投票したい。")
 
+    question = None
+    if village and (nominations or view.day >= 3):
+        belief = belief or infer(view)
+        question = _question_motive(view, belief, eligible, pressure, previous)
+        if question and question.read.kind is IntentKind.BUS:
+            return question
     if view.day >= 3 and any(r.day == view.day - 1 for r in vote_reasons(view.events)):
         belief = belief or infer(view)
         candidates = eligible
@@ -274,7 +300,7 @@ def _choose(view, nominations, previous):
     if role in (Role.WOLF, Role.MADMAN, Role.SPY):
         return None
     if not reports and previous is None:
-        return None
+        return question
     belief = belief or infer(view)
     trust = belief.credibility()
     candidates = [(actor, c.target) for actor, c in reports if c.is_wolf and c.target in eligible
@@ -294,7 +320,7 @@ def _choose(view, nominations, previous):
         if belief.probability({wolf: Role.WOLF}) > 0.45:
             return Plan(wolf, f"席{wolf}の占い結果は信じにくい。狼の騙りを疑っているよ。")
     if village:
-        return _follow_up(view, belief, eligible, pressure, previous)
+        return question or _follow_up(view, belief, eligible, pressure, previous)
     return None
 
 
