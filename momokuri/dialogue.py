@@ -1,13 +1,15 @@
 """Optional interactive discussion. Only public speech enters the shared log."""
 
+from collections import Counter
 from dataclasses import replace
+from random import Random
 
 from ._exchange import (
     OPINIONS, POWERS, QUESTIONS, REPLIES, latest_proposal, latest_reply, pending, reply, stances,
 )
 from ._japanese import parse_dialogue
 from .claims import active_claims, black_reports, records
-from .version import legacy, modern
+from .version import advanced, legacy, modern
 from .ballot import shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
@@ -282,6 +284,9 @@ def _respond(view, number, speech, choices):
                                               else Role.MADMAN}) >= 0.35))
         elif target in pack:
             agree = False
+        elif advanced.get() and any(c.role is Role.SEER and c.target == target and c.is_wolf is False
+                                   for c in records(view.events).get(actor, ())):
+            agree = False
         elif (not legacy.get() and speech.actor in pack and role in (Role.WOLF, Role.SPY)
               and (role is Role.WOLF or len(view.alive) > 2 * len(pack & view.alive) + 2)
               and infer(view).execution_risks()[target].fox_win < .30
@@ -377,7 +382,20 @@ def _coordinate(view, choices):
     return Dialogue(kind, to, target)
 
 
-def propose_dialogue(view: View, *, initiate: bool = False) -> Dialogue | None:
+def _audience(view, candidates, seed):
+    """Rotate equally suitable listeners, never using their actual roles."""
+    seats = sorted(candidates)
+    if not advanced.get() or len(seats) < 2:
+        return seats
+    today = speeches(view.events, view.day)
+    turns = Counter(e.actor for e in today)
+    asked = Counter(e.dialogue.to for e in view.events if isinstance(e, Speech)
+                    and e.dialogue and e.dialogue.reply_to is None)
+    Random(f"ask:{seed}:{view.day}:{view.seat}:{len(today)}").shuffle(seats)
+    return sorted(seats, key=lambda i: (asked[i], turns[i]))
+
+
+def propose_dialogue(view: View, *, initiate: bool = False, seed: int = 0) -> Dialogue | None:
     """Answer first. Optional AI openings are bounded and cannot trigger reply loops."""
     if view.phase is not Phase.DAY or view.seat not in view.alive:
         return None
@@ -401,11 +419,11 @@ def propose_dialogue(view: View, *, initiate: bool = False) -> Dialogue | None:
         if request:
             return request
     excluded = {view.seat, *(e.dialogue.to for e in starts)}
-    if not legacy.get() and (probe := _probe(view, choices, excluded)):
+    if not legacy.get() and (probe := _probe(view, choices, excluded, seed)):
         return probe
     if view.seat in choices:
         target = choices[view.seat]
-        undecided = sorted(view.alive - excluded - {target} - choices.keys())
+        undecided = _audience(view, view.alive - excluded - {target} - choices.keys(), seed)
         opinions = stances(view.events, view.day)
         if any(subject == target and sign < 0 for (_, subject), sign in opinions.items()):
             # When someone has spoken up for our suspect, ask a third seat before
@@ -419,7 +437,7 @@ def propose_dialogue(view: View, *, initiate: bool = False) -> Dialogue | None:
     speakers = [i for i in choices if i not in excluded]
     if speakers:
         return Dialogue(K.WHY, speakers[-1])
-    listeners = sorted(view.alive - excluded)
+    listeners = _audience(view, view.alive - excluded, seed)
     return Dialogue(K.ASK, listeners[0]) if listeners else None
 
 
@@ -461,10 +479,10 @@ def _ballot_answer(view, subject):
     return lead + "決め手になる根拠までは示せないな。"
 
 
-def _probe(view, choices, excluded):
+def _probe(view, choices, excluded, seed=0):
     """Different approaches to testing public stories. No secret motive is spoken."""
     actor = view.seat
-    others = sorted(view.alive - excluded)
+    others = _audience(view, view.alive - excluded, seed)
     if actor in (4, 8):
         last = [dict(e.votes) for e in view.events if isinstance(e, Ballot) and e.day == view.day-1]
         if last:

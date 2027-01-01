@@ -1,6 +1,6 @@
 """Interactive play. Only state() crosses the presentation boundary."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from random import Random
 
 from .autoplay import _attack
@@ -168,13 +168,17 @@ class Session:
         else:
             raise ValueError("不明な行動です。")
 
+    def _ai_view(self, actor):
+        view = self.game.view(actor)
+        return replace(view, participant=self.human) if self.human is not None else view
+
     def _discussion(self):
         g = self.game
         if self._done:
             return
         order = sorted(g.alive - {self.human})
         Random(f"speakers:{self._talk_seed}:{g.day}").shuffle(order)
-        views = [g.view(i) for i in order]
+        views = [self._ai_view(i) for i in order]
         for v in views:
             message = propose_dialogue(v, initiate=False)
             if message is not None:
@@ -206,7 +210,7 @@ class Session:
                                 "text": voice(g.view().events[-1], v.events)})
             return
         for v in views:
-            message = propose_dialogue(v, initiate=True)
+            message = propose_dialogue(v, initiate=True, seed=self._talk_seed)
             if message is not None:
                 return converse(g, v.seat, message)
         self._done = True
@@ -239,7 +243,7 @@ class Session:
         attacks = {}
         memories = {}
         for actor in sorted(g.alive - {self.human}):
-            v = g.view(actor)
+            v = self._ai_view(actor)
             choice = self._partner.get(actor) or self._choice(v)
             if choice is None:
                 continue

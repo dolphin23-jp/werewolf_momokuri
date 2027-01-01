@@ -84,8 +84,11 @@ class PerspectiveTests(unittest.TestCase):
             notes = {(a.target, a.code): a.delta for a in choice.adjustments}
             self.assertGreater(notes[3, "threat"], 0)
             if variant == "F":
-                self.assertLess(notes[4, "guard"], 0)
+                self.assertLess(notes[4, "hunt"], 0)
+                self.assertTrue(any("護衛" in a.reason for a in choice.adjustments
+                                    if a.target == 4 and a.code == "hunt"))
             else:
+                self.assertGreater(notes[4, "hunt"], 0)
                 self.assertNotIn((4, "guard"), notes)
 
     def test_fox_can_remove_a_seer_or_finish_by_eliminating_the_last_wolf(self):

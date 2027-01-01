@@ -2,6 +2,7 @@
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
+from functools import cached_property
 from itertools import combinations
 from math import fsum, log2
 from random import Random
@@ -142,17 +143,32 @@ class Belief:
         return frozenset(r for r in Role if self._possible & self._index.mask(seat, r))
 
     def _mass(self, mask: int) -> float:
-        if not mask:
+        if not mask or not mask & self._possible:
             return 0.0
         mass = fsum((bits & mask).bit_count() * weight for bits, weight in self._groups)
         return min(1.0, mass)
 
+    @cached_property
+    def _marginals(self):
+        # Scoped to a single immutable posterior. No global cache retaining
+        # role masks or private observations between games or replay versions.
+        return {}
+
+    def _one(self, seat: int, role: Role) -> float:
+        mask = self._index.mask(seat, role)
+        key = seat, role
+        if key not in self._marginals:
+            self._marginals[key] = self._mass(mask)
+        return self._marginals[key]
+
     def probability(self, assignment: Mapping[int, Role]) -> float:
         """Joint probability of all supplied seat-role pairs holding together."""
+        if len(assignment) == 1:
+            return self._one(*next(iter(assignment.items())))
         return self._mass(_matches(self._index, assignment))
 
     def distribution(self, seat: int) -> dict[Role, float]:
-        return {r: self._mass(self._index.mask(seat, r)) for r in Role}
+        return {r: self._one(seat, r) for r in Role}
 
     def hostility(self, seat: int) -> float:
         """Probability of a wolf, its helper, or a fox. A bat is separate."""

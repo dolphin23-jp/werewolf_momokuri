@@ -9,6 +9,8 @@ from .events import Ballot, Dawn, Phase, Speech, View, Whisper
 from .inference import infer
 from .perspective import perspective
 from .roles import Role
+from ._rally import rally
+from .version import advanced
 
 
 def _partner(view: View) -> int | None:
@@ -176,6 +178,8 @@ def partner_reading(view: View, rng: Random) -> tuple[int, bool] | None:
         return None
     opponents, accusers = _pressure(view, partner)
 
+    if advanced.get() and (counter := rally(view)) and counter.threatened == partner:
+        return None  # Keep an available rescue open instead of inventing a black.
     # A partner already in danger can lend credibility to the surviving wolf.
     # Keep both votes close to parity, or while the fox probably survives.
     if _at_risk(opponents, accusers):
@@ -212,6 +216,11 @@ def partner_plan(view: View, eligible: frozenset[int]) -> Plan | None:
     attackers = (accusers | fresh | (opponents if len(opponents) >= 2 else set())) & eligible
     if not attackers:
         return _distance(view, partner, today)
+    if advanced.get() and not cleared and not accusers and len(opponents) == 1:
+        # Repeatedly shielding the same partner creates a readable pair.
+        if any(isinstance(e, Speech) and e.actor == view.seat and e.day == view.day - 1
+               and e.nomination in attackers for e in view.events):
+            return None
     board = perspective(view)
     # Among critics prefer one the rest of the table might actually vote out.
     def vulnerability(i):

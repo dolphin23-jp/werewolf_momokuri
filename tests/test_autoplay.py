@@ -88,13 +88,27 @@ class AutoplayTests(unittest.TestCase):
                     disclosures.add((event.actor, c))
                     if c.role != game.roles[event.actor]:
                         bluffs.add(game.roles[event.actor])
-                        self.assertIn(c.role, (Role.SEER, Role.MEDIUM))
+                        if c.role is Role.HUNTER:
+                            self.assertIs(game.roles[event.actor], Role.WOLF)
+                            self.assertNotEqual(variant, "B")
+                            if c.night is not None:
+                                self.assertTrue(2 <= c.night < event.day)
+                        else:
+                            self.assertIn(c.role, (Role.SEER, Role.MEDIUM))
                     elif c.night is not None:
                         private = game.view(event.actor).private
                         self.assertTrue(any(isinstance(a, Action) and a.night == c.night
                                             and a.target == c.target and a.is_wolf == c.is_wolf
                                             for a in private))
-                self.assertTrue(all(count == 1 for count in nominations.values()))
+                for (day, actor), count in nominations.items():
+                    if count == 1:
+                        continue
+                    self.assertEqual(count, 2)
+                    self.assertIs(game.roles[actor], Role.WOLF)
+                    first, second = [e for e in speeches if e.day == day and e.actor == actor
+                                     and e.nomination is not None]
+                    self.assertNotEqual(first.nomination, second.nomination)
+                    self.assertIn(f"さっきは席{first.nomination}", second.text)
                 wolves = [i for i, r in enumerate(game.roles) if r is Role.WOLF]
                 plans = [[w for w in game.view(i).private if isinstance(w, Whisper) and w.night == 1]
                          for i in wolves]
@@ -102,7 +116,10 @@ class AutoplayTests(unittest.TestCase):
                 self.assertEqual(len(plans[0]), 1)
                 for actor, claim in disclosures:
                     if actor in wolves:
-                        self.assertEqual(actor, plans[0][0].fake_seer)
+                        if claim.role is Role.HUNTER:
+                            self.assertNotEqual(actor, plans[0][0].fake_seer)
+                        else:
+                            self.assertEqual(actor, plans[0][0].fake_seer)
         self.assertIn(Role.WOLF, bluffs)
         self.assertTrue(bluffs <= {Role.WOLF, Role.MADMAN, Role.SPY, Role.FOX})
 

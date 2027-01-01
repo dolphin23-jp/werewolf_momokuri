@@ -3,8 +3,12 @@
 from collections.abc import Callable
 from random import Random
 
-from .events import Phase, Speech, Tactic, View, Whisper
+from .events import Ballot, Phase, Speech, Tactic, View, Whisper
+from .claims import records
+from .roles import Role
 from .game import Game
+from ._hunt import joint_attack
+from .version import advanced
 from .rebuttal import propose_rebuttal
 from .strategy import Decision, Move, decide
 from .talk import propose_claim, propose_plan, reaction
@@ -71,6 +75,18 @@ def _agreement(view: View, pack: set[int], seed: int) -> tuple[Tactic | None, st
     if any(isinstance(e, Speech) and e.actor in pack and e.nomination in pack for e in view.events):
         return None, ""
     roll = Random(f"lines:{seed}:{view.day}").random()
+    if advanced.get() and view.day > 1:
+        last = next((dict(e.votes) for e in reversed(view.events) if isinstance(e, Ballot)), {})
+        danger = max(sum(i not in pack and t == w for i, t in last.items()) for w in pack)
+        ledger = records(view.events)
+        stories = [c for i in pack for c in ledger.get(i, ())]
+        if danger >= 2 or any(c.target in pack or (c.is_wolf and c.target in view.alive)
+                              for c in stories):
+            return None, " 形だけの対立はやめて、票の集まり方を見よう。"
+        if danger or stories:
+            # A full quarrel makes a vulnerable or claimed wolf too visible.
+            return Tactic.DISTANCE, " 片方だけ軽く疑おう。票が向いたら無理に続けないで。"
+
     if roll < 0.30:
         return Tactic.DISTANCE, " 余裕があれば片方だけ相方を疑って、距離を取ろう。"
     if roll < 0.60:
@@ -90,15 +106,23 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
         bluffer = rng.choice(sorted(attacks)) if rng.random() < 0.75 else None
         plan = ("今回は2人とも潜伏しよう。" if bluffer is None
                 else f"席{bluffer}が占いを騙って、もう1人は潜伏しよう。")
+        if advanced.get():
+            message += " 票が集まったら、ほかの人も挙げている候補に合わせよう。"
         game.whisper(leader, plan + message, fake_seer=bluffer, play=play)
         return first
 
+    joint = joint_attack(attacks, seed, game.day) if advanced.get() and len(attacks) == 2 else None
     shortlists = {}
     for actor, proposal in attacks.items():
         picks = [option.target for option in proposal.ranking[:2]]
         shortlists[actor] = picks
         backup = f" 次点は席{picks[1]}。" if len(picks) == 2 else ""
         line = f"席{picks[0]}を噛みたい。{backup}"
+        if advanced.get():
+            reasons = [a.reason for a in proposal.adjustments if a.target == picks[0] and a.code == "hunt"]
+            line += "".join(reasons)
+            if actor != leader and joint is not None:
+                line += f" 2人の候補を比べて席{joint}に決めよう。"
         if actor == leader:
             game.whisper(actor, line + message, play=play)
         else:
@@ -107,7 +131,9 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
     # reveal exactly when the first wolf was executed, even after a revival.
     if len(attacks) == 1:
         game.whisper(leader, f"今夜は席{first}に決めた。")
-    # Prefer agreement in the top two, with the leader breaking ties.
+    if joint is not None:
+        return joint
+    # Earlier journals gave the leader the last word.
     return next((i for i in shortlists[leader]
                  if all(i in picks for picks in shortlists.values())), first)
 

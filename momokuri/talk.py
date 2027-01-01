@@ -10,15 +10,16 @@ from ._tactics import MIN_CREDIBILITY, fox_plan
 from ._wolf import partner_plan, partner_reading
 from .claims import Claim, records
 from .events import (
-    Ability, Action, Ballot, Dawn, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
+    Ability, Action, Ballot, Dawn, DialogueKind, Phase, ReasonKind, RebuttalKind, Speech, View, VoteReason, Whisper,
 )
 from .inference import Belief, Contradiction, infer
 from .intents import IntentKind, describe_intent
 from .memory import preface, recall
 from .rebuttal import can_endorse, speeches
 from .roles import Role
-from .version import modern
-from .ballot import comparison, shortlist
+from .version import advanced, modern
+from ._rally import accepted_request, rally
+from .ballot import comparison, declarations, shortlist
 from .votes import describe, pivotal, vote_reasons
 
 
@@ -37,7 +38,18 @@ def _cover(view, role, seed, threatened, seers):
         else:
             pack = sorted(i for i, r in view.known_roles if r is Role.WOLF)
             actor = Random(f"pack:{seed}").choice(pack)
-        return Role.SEER if view.seat == actor else None
+        if view.seat == actor:
+            return Role.SEER
+        if advanced.get() and threatened and view.variant != "B":
+            # A public black, or two independent nominations, can justify
+            # giving up concealment. Do not mechanically counter every attack.
+            capacity = 2 if view.variant == "F" else 1
+            rivals = sum(i in view.alive and cs[-1].role is Role.HUNTER
+                         for i, cs in records(view.events).items())
+            chance = .70 if view.day >= 3 or rivals >= capacity else .40
+            if Random(f"diary:{seed}:{view.seat}:{view.day}").random() < chance:
+                return Role.HUNTER
+        return None
 
     rng = Random(f"cover:{seed}:{view.seat}")
     if not threatened and rng.random() >= _BLUFF_RATE[role]:
@@ -60,7 +72,9 @@ def _unreported(view, role, reported):
             if view.seat in alive and night not in reported:
                 if role is Role.SEER:
                     return night, sorted(alive - {view.seat})
-                if executed is not None:
+                if role is Role.HUNTER and night >= 2:
+                    return night, sorted(alive - {view.seat} - set(event.missing))
+                if executed is not None and role is Role.MEDIUM:
                     return night, [executed]
             alive.difference_update(event.missing)
             if event.revived is not None:
@@ -71,7 +85,7 @@ def _unreported(view, role, reported):
 
 def _bluff(view, role, history, seed):
     """Test the cover against public facts, with no actual private orders."""
-    if role not in (Role.SEER, Role.MEDIUM):
+    if role not in (Role.SEER, Role.MEDIUM) and not (advanced.get() and role is Role.HUNTER):
         return None
     night, targets = _unreported(view, role, {c.night for c in history})
     if night is None and history:
@@ -94,22 +108,59 @@ def _bluff(view, role, history, seed):
         return Claim(role)
 
     rng = Random(f"report:{seed}:{view.seat}:{night}")
+    if role is Role.HUNTER:
+        # Only cite targets available on that night. Rank them using the
+        # public ledger as it stood at dusk, never a wolf's actual orders.
+        prefix = view.events[:next(i for i, e in enumerate(view.events)
+                                   if isinstance(e, Dawn) and e.day == night + 1)]
+        claims = records(prefix)
+        agreed = None
+        today = speeches(prefix, night)
+        for e in today:
+            msg = e.dialogue
+            if (e.actor == view.seat and msg and msg.kind is DialogueKind.AGREE
+                    and today[msg.reply_to-1].dialogue.kind is DialogueKind.GUARD):
+                agreed = msg.target
+        rng.shuffle(targets)
+        def value(i):
+            card = claims[i][-1].role if i in claims else None
+            return i == agreed, card is Role.SEER, card in (Role.MEDIUM, Role.MAGICIAN)
+        for target in sorted(targets, key=value, reverse=True):
+            if plausible((Action(night, ability, target),)):
+                return Claim(role, night, target)
+        return Claim(role, retract=True) if history else None
+
     allies = {i for i, card in view.known_roles if card is Role.WOLF}
     tested = {c.target for c in history}
+    pledge = None
     if role is Role.SEER and view.seat in allies:
-        if allies.intersection(targets) - tested:
+        if advanced.get() and view.participant in allies:
+            call = declarations(view).get(view.seat)
+            if call and accepted_request(view, call.nomination):
+                pledge = call.nomination
+        if pledge is None and allies.intersection(targets) - tested:
             plan = partner_reading(view, rng)
             if plan and plausible((Action(night, ability, *plan),)):
                 return Claim(role, night, *plan)
         # Never reverse a planned verdict just to force a report on the partner.
         targets = [i for i in targets if i not in allies]
+    if advanced.get() and dict(view.known_roles)[view.seat] is Role.MADMAN:
+        # A madman can estimate allies but never sees the real pack.
+        belief = infer(view)
+        likely_allies = {i for i in targets if belief.probability({i: Role.WOLF}) >= .40}
+    else:
+        likely_allies = set()
     rng.shuffle(targets)
     # Prefer a fresh, living target. Sometimes give a known ally a white result.
     defend = rng.random() < 0.35
     targets.sort(key=lambda i: (i in tested, i not in view.alive, defend and i not in allies))
     for target in targets:
-        black = target not in allies and rng.random() < (0.25 if night == 1 else 0.45)
+        black = target not in allies and target not in likely_allies and rng.random() < (0.25 if night == 1 else 0.45)
         for result in (black, not black):
+            # A player may have asked for a vote before this morning's CO.
+            # Do not immediately contradict the promise with our own story.
+            if pledge is not None and result != (target == pledge):
+                continue
             if plausible((Action(night, ability, target, result),)):
                 return Claim(role, night, target, result)
     return None
@@ -284,6 +335,9 @@ def _choose(view, nominations, previous):
             return Plan(plan.target,
                         f"席{plan.hold}が最後の狼かも。今日は残して、狐候補の席{plan.target}を吊りたい。")
 
+    if advanced.get() and role is Role.WOLF and (counter := rally(view)):
+        if infer(view).execution_risks()[counter.target].fox_win < .30:
+            return counter.statement(view)
     wolf_plan = partner_plan(view, eligible) if role is Role.WOLF else None
     if wolf_plan and wolf_plan.tactic is Tactic.BUS:
         return wolf_plan
@@ -358,6 +412,16 @@ def propose_plan(view: View) -> Plan | None:
     nominations = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
                    and e.day == view.day and e.nomination is not None}
     if view.seat in nominations:
+        if advanced.get() and (counter := rally(view)) and counter.target != nominations[view.seat]:
+            # No loops, no silent change after a pledge. A new outsider's
+            # nomination must have appeared since this seat's first suggestion.
+            calls = [e for e in speeches(view.events, view.day) if e.nomination is not None]
+            own = [e for e in calls if e.actor == view.seat]
+            if (len(own) == 1 and counter.threatened == view.seat
+                    and calls[-1].nomination in (counter.threatened, counter.target)
+                    and calls[-1].actor != view.seat and view.minutes >= 60
+                    and infer(view).execution_risks()[counter.target].fox_win < .30):
+                return counter.statement(view, nominations[view.seat])
         return None
     previous = next((e.nomination for e in reversed(view.events) if isinstance(e, Speech)
                      and e.actor == view.seat and e.nomination is not None), None)
@@ -367,7 +431,14 @@ def propose_plan(view: View) -> Plan | None:
         if target is not None:
             other = next(iter(view.alive - {view.seat, target}))
             history = comparison(view, target) + comparison(view, other)
-            plan = Plan(target, history + f"席{other}より席{target}を疑ってる。席{target}の意見を聞きたい。")
+            lines = (
+                f"席{other}より席{target}を疑ってる。席{target}の意見を聞きたい。",
+                f"席{target}、あの票の理由を聞かせて。今は席{other}より気になってる。",
+                f"二人の票を比べると、私は席{target}に入れたい。席{other}はどう思う？",
+                f"まだ決めきれないけど、今の候補は席{target}だよ。席{other}の見方も聞きたい。",
+            )
+            index = (view.seat + view.day + target) % len(lines) if advanced.get() else 0
+            plan = Plan(target, history + lines[index])
     if plan is None:
         return None
     lead = preface(view, plan.target, plan.trust)

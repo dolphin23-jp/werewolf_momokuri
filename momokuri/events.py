@@ -164,6 +164,7 @@ class Howl:
 
 
 class Tactic(StrEnum):
+    RALLY = auto()
     DEFEND = auto()
     BUS = auto()
     SPLIT = auto()
@@ -227,3 +228,4 @@ class View:
     outcome: Outcome | None
     rules: Rules = Rules()  # Public configuration only, never the role request.
     vote_memory: tuple[VoteMemory, ...] = ()
+    participant: int | None = None  # Public controller seat, never a role or an order.

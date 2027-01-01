@@ -12,6 +12,8 @@ from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
+from .version import advanced
+from .ballot import declarations, firm
 
 
 def _pick(rng: Random, seats: set[int] | frozenset[int]) -> int:
@@ -39,6 +41,8 @@ class Signals:
     plan: FoxPlan | None = None
     credible_black: frozenset[int] = frozenset()
     contenders: frozenset[int] = frozenset()
+    seers: frozenset[int] = frozenset()
+    promises: frozenset[int] = frozenset()
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
@@ -64,7 +68,10 @@ class Signals:
         # longer attract automatic votes or a simulated hunter's protection.
         accused = frozenset(i for i, actors in reports.items() if actors & trusted)
         contenders = frozenset(i for i in view.alive if board.pressure[i] >= 2)
-        return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused, contenders)
+        seers = frozenset(i for i, r in claims.items() if r is Role.SEER)
+        promises = frozenset(i for i, e in declarations(view).items() if firm(e))
+        return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused,
+                   contenders, seers, promises)
 
     @property
     def likely_targets(self) -> frozenset[int]:
@@ -84,6 +91,10 @@ class Forecast:
     ) -> None:
         self.suspects = suspects
         self.signals = signals
+        self.advanced = advanced.get()
+        self.claimants = set(signals.seers)
+        self.new_black = set()
+        self.last_guard = {}
         self.start_day = view.day
         self.rng = Random(seed)
         self.roles = roles
@@ -111,6 +122,10 @@ class Forecast:
                         self.steady = set(votes)
                     self.previous = votes
         for action in view.private:
+            if (self.advanced and isinstance(action, Action) and action.ability is Ability.GUARD
+                    and action.night == self.day - 1 and any(
+                        isinstance(e, Dawn) and e.day == self.day and not e.missing for e in view.events)):
+                self.last_guard[self.seat] = action.target
             if isinstance(action, Action) and action.ability is Ability.DIVINE:
                 self.readings[self.seat][action.target] = action.is_wolf
 
@@ -154,7 +169,14 @@ class Forecast:
             if black:
                 return _pick(self.rng, black)
             choices = choices - reads.keys() or choices
-        if stated in choices and self.rng.random() < 0.75:
+        if self.advanced and self.new_black and role not in (Role.WOLF, Role.MADMAN, Role.SPY):
+            suspects = choices & self.new_black
+            if suspects and self.rng.random() < .62:
+                return _pick(self.rng, suspects)
+        follow = .75
+        if self.advanced:
+            follow = .78 if voter in self.signals.promises else .52
+        if stated in choices and self.rng.random() < follow:
             return stated
         accused = self.signals.credible_black & choices
         if accused and self.rng.random() < 0.55:
@@ -216,6 +238,8 @@ class Forecast:
             if self.seat in wolves:
                 targets = targets - self.suspects.foxes or targets
             claimed = targets & self.signals.likely_targets
+            if self.advanced:
+                claimed |= targets & self.claimants
             if claimed and rng.random() < 0.6:
                 targets = claimed
             # A player with few votes is harder to remove during the day.
@@ -245,6 +269,15 @@ class Forecast:
                     safe = others - self.suspects.wolves - self.suspects.foxes
                     others = safe or others
                 claimed = others & self.signals.likely_targets
+                if self.advanced and seat != actor:
+                    prior = self.last_guard.get(seat)
+                    if prior in others and rng.random() < .68:
+                        guards[seat] = prior
+                        continue
+                    seers = self.claimants & others
+                    if seers and rng.random() < .55:
+                        guards[seat] = _pick(rng, seers)
+                        continue
                 if seat != actor and claimed and rng.random() < 0.6:
                     others = claimed
                 guards[seat] = choice if seat == actor else _pick(rng, others)
@@ -263,7 +296,8 @@ class Forecast:
                     fox = self.known_fox and 0 in self.alive
                     if seat == self.seat and self.suspects.foxes & self.alive:
                         fox = True
-                    depart = not fox and (urgent or rng.random() < 0.35)
+                    wait = self.advanced and self.day == 2 and not urgent
+                    depart = not wait and not fox and (urgent or rng.random() < 0.35)
 
         report = resolve(
             self.roles, self.alive, self.day, self.rules, rng, attack=attack,
@@ -284,7 +318,32 @@ class Forecast:
         self.alive -= missing
         if report.revived is not None:
             self.alive |= {report.revived}
+        if self.advanced:
+            self.last_guard = {} if missing else dict(report.guards)
+            self._disclose(report.divinations)
         self.day += 1
+
+    def _disclose(self, readings):
+        """One compressed reporting round. Only speakers alive at dawn can
+        add public pressure. Actual reports and simulated lies look alike."""
+        self.new_black.clear()
+        for speaker, target in readings:
+            if speaker not in self.alive:
+                continue
+            black = self.readings[speaker][target]
+            if black or self.variant != "B" or self.day >= 2:
+                self.claimants.add(speaker)
+                if black and target in self.alive:
+                    self.new_black.add(target)
+        for speaker in sorted(self.claimants & self.alive):
+            role = self.roles[speaker]
+            if role not in (Role.WOLF, Role.MADMAN, Role.FOX, Role.SPY):
+                continue
+            options = self.alive - {speaker}
+            if role in (Role.WOLF, Role.SPY):
+                options = {i for i in options if self.roles[i] is not Role.WOLF}
+            if options and self.rng.random() < .35:
+                self.new_black.add(_pick(self.rng, options))
 
     def play(self, view: View, choice: int | None) -> Preference | None:
         """Use the proposed action exactly once. None denotes horizon exhaustion."""

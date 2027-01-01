@@ -7,7 +7,7 @@ from random import Random
 from momokuri import (Claim, DialogueKind as K, Game, Preference, Role, converse, decide,
                       parse_dialogue, propose_dialogue, propose_plan)
 from momokuri.events import Ballot, VoteMemory
-from momokuri.record import Record, PREVIOUS
+from momokuri.record import Record, PHASE21, PREVIOUS
 from momokuri.strategy import _rank
 from tests.test_game import B, execute, swap
 from web import bridge
@@ -21,9 +21,9 @@ def opening():
 
 class BallotTests(unittest.TestCase):
     def test_noel_and_the_two_pledges(self):
-        for version, expected in ((PREVIOUS, [7, 8, 7]), (None, [9, 9, 9])):
+        for version, expected in ((PREVIOUS, [7, 8, 7]), (PHASE21, [9, 9, 9])):
             r = Record(variant="B", seed=2101, human=None,
-                       **({"version": version} if version else {}))
+                       version=version)
             while not any(isinstance(e, Ballot) for e in r.session.game.view().events):
                 r.act({"type": "step"})
             votes = dict(next(e for e in r.session.game.view().events if isinstance(e, Ballot)).votes)

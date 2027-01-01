@@ -18,7 +18,9 @@ from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
 from .roles import Role
-from .version import legacy, modern
+from .version import advanced, legacy, modern
+from ._rally import accepted_request, rally
+from ._hunt import hunt
 from .ballot import declarations, definite, firm, remember, VILLAGE
 from .events import VoteMemory
 from .social import coalition, temperament, STYLES
@@ -195,6 +197,7 @@ def _priorities(
                  for i in protected)
     guards = (1 - belief.living_counts(Role.HUNTER).get(0, 0)
               if kind is Move.ATTACK and view.day > 1 else 0)
+    tracking = hunt(view, belief, board) if advanced.get() and kind is Move.ATTACK and view.day >= 2 else {}
     helpers = (Role.WOLF, Role.SPY, Role.MADMAN)
     if role is Role.MADMAN:
         for i in view.alive:
@@ -239,7 +242,9 @@ def _priorities(
                 if pressure > 1:
                     adjust("exposed", -0.3 * min(2, pressure - 1),
                            f"席{target}には約{pressure:.1f}票が集まりそう。昼の処刑候補として残す。")
-                if board.trust[target] and guards:
+                if target in tracking:
+                    adjust("hunt", *tracking[target])
+                elif board.trust[target] and guards:
                     adjust("guard", -0.32 * board.trust[target] * max(0, guards - p[Role.HUNTER]),
                            f"席{target}の申告は村から信用され、護衛が付きやすい。")
         elif kind is Move.GUARD:
@@ -253,6 +258,8 @@ def _priorities(
                 adjust("departure", 0.5 - fox_alive,
                        f"狼と人間が同数に近い。狐の生存見込みは{fox_alive:.0%}。")
         elif role in helpers:
+            if advanced.get() and role is Role.MADMAN and wolf >= .38:
+                adjust("ally", -.85 * wolf, f"席{target}は狼の見込みが{wolf:.0%}。味方への投票は避けたい。")
             value = fox - wolf + 0.25 * power - risks[target].fox_win
             if target == partner or (role is Role.WOLF and target == declared
                                      and dict(view.known_roles).get(target) is Role.WOLF):
@@ -461,6 +468,35 @@ def decide(
     board = perspective(view)
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
+    counter = rally(view) if advanced.get() and kind is Move.VOTE and not plan else None
+    if counter and risks[counter.target].fox_win < .30:
+        focus = frozenset({counter.target})
+        adjustments += (Adjustment(counter.target, "rally", 0,
+            f"席{counter.threatened}に仲間以外の{counter.pressure}人が言及。"
+            f"席{counter.target}には元から{len(counter.supporters)}人の支持があり、2票で競える。"),)
+    else:
+        counter = None
+    agreed = (advanced.get() and role is Role.WOLF and declared is not None
+              and accepted_request(view, declared))
+    if agreed:
+        focus = frozenset({declared})
+    if advanced.get() and kind is Move.VOTE and role is Role.MADMAN and not plan:
+        # Support a likely wolf only when a plausible alternative already
+        # has outside backing. Never use another seat's actual card.
+        calls = declarations(view)
+        joint = {a.target for a in adjustments if a.code == "coalition"}
+        supported = {t for t in joint if sum(e.nomination == t for e in calls.values()) >= 2}
+        if view.round == 1 and supported and not any(
+                c.is_wolf and c.target in view.alive for c in records(view.events).get(view.seat, ())):
+            focus = frozenset(supported)
+    if advanced.get() and kind is Move.DEPART and view.day == 2:
+        wolves = sum(r is Role.WOLF and i in view.alive for i, r in view.known_roles)
+        # A departure and a successful attack remove at most two humans.
+        # Keep a known ally's vote when parity tonight is out of reach.
+        if len(view.alive) > 2 * wolves + 2:
+            focus = frozenset({None})
+            adjustments += (Adjustment(None, "stay", 0,
+                "今夜の離脱と襲撃だけでは狼勝ちに届かない。明日の投票に参加し、次の夜に再判断する。"),)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -488,6 +524,10 @@ def decide(
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
     memory = None
+    if agreed:
+        criterion = "partner"
+    elif counter:
+        criterion = "rally"
     if certain:
         criterion = "certain"
     if modern.get() and kind is Move.VOTE:

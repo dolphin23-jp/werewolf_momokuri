@@ -11,10 +11,10 @@ const cases = Object.keys(roles).flatMap(v => [v, 'watch-' + v]).concat('early-C
 
 async function run(browser, name) {
   const watch = name.startsWith('watch-'), variant = name.at(-1);
-  // C0 loses its magician before night three. Keep that handoff as well
+  // C2 loses its magician before night three. Keep that handoff as well
   // as a separate draw where the actual revival picker can be submitted.
   const early = name === 'early-C';
-  const seed = watch || early ? 0 : variant === 'C' ? 2 : 1;
+  const seed = early ? 2 : watch || variant === 'C' ? 0 : 1;
   const page = await browser.newPage({ offline: true, viewport: { width: 1366, height: 900 } });
   const errors = [];
   page.setDefaultTimeout(90000);
@@ -96,8 +96,12 @@ async function run(browser, name) {
             assert.equal(s.claims[1], 'seer');
             assert.equal(s.events.at(-1).claim.is_wolf, s.private.at(-1).is_wolf);
             const beforePreview = await page.evaluate(() => journal.checksum);
-            await page.fill('#text', 'レオン、リリィってどう見てる？');
-            await page.getByText('印象を質問　レオンへ　リリィ').waitFor();
+            // A second seer can curse either of the usual examples on night one.
+            const [listener, subject] = await page.evaluate(() =>
+              game.targets.filter(i => i > 0).slice(0, 2).map(i => names[i]));
+            assert.ok(listener && subject);
+            await page.fill('#text', listener + '、' + subject + 'ってどう見てる？');
+            await page.getByText('印象を質問　' + listener + 'へ　' + subject).waitFor();
             await page.fill('#text', '発言と票を見比べたいです。');
             await page.locator('#interpret').filter({hasText:'自由文'}).waitFor();
             assert.equal(await page.evaluate(() => journal.checksum), beforePreview);
@@ -145,7 +149,7 @@ async function run(browser, name) {
     assert.ok(ai.memory.account && ai.memory.private_reason);
     assert.match(await page.locator('#scroll').innerText(), /説明案/);
     await page.locator('#scroll details summary').first().click();
-    assert.match(await page.locator('#scroll details[open]').first().innerText(), /%/);
+    assert.match(await page.locator('#scroll details[open]').first().innerText(), /\d+勝 \/ \d+回（\d+%）/);
     await click('again');
     await page.locator('#start').waitFor();
     assert.deepEqual(errors, []);

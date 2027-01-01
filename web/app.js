@@ -264,10 +264,10 @@ function logContent(){
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
- return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。個人勝率は試行による推定です。</p>
+ return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
  <select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+
- moves.map(p=>`<p class="secret">${p.day}日目　${({defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
+ moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
   const q=d.perspective;
   return `<div class="history"><b>${d.day}日目 ${d.round&&d.kind==='vote'?'第'+d.round+'回':''}${d.kind==='attack'?'襲撃案':actions[d.kind]}　→ ${names[d.target]??'見送り'}</b>
@@ -275,8 +275,8 @@ function thoughts(){
   ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
   <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
   ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
-  <details><summary>候補別の個人勝率（各${d.samples}試行）</summary>
-  ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${percent(o.win)}</div>`).join('')}</details>
+  <details><summary>候補別の先読み結果（各${d.samples}試行）</summary>
+  ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${Math.round(o.win*d.samples)}勝 / ${d.samples}回（${percent(o.win)}）</div>`).join('')}</details>
   ${q?.observers?.length?`<details><summary>自分への投票を予想</summary>${q.observers.map(o=>`<div class="between"><span>${names[o.seat]}</span>${percent(o.vote)}</div>`).join('')}</details>`:''}
   </div>`;
  }).join('')||'<p>この席にAIの判断記録はありません。</p>');
@@ -355,7 +355,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||journal?.format!=='momokuri-21.1')return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);

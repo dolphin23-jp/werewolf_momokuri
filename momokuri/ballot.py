@@ -4,6 +4,8 @@ from collections import Counter
 
 from .events import Ballot, DialogueKind as K, Speech, VoteMemory
 from .roles import Role
+from .claims import records
+from .version import advanced
 
 
 VILLAGE = {Role.SEER, Role.MEDIUM, Role.HUNTER, Role.MAGICIAN, Role.VILLAGER, Role.NOBLE}
@@ -122,6 +124,8 @@ def remember(view, target, criterion, ranking, avoid, plan):
     else:
         evidence = ''
     why = {
+        'partner': '仲間からの投票依頼に賛成したため、約束した初票を合わせた。',
+        'rally': '仲間の処刑を避けるため、第三者の支持がある対抗候補に票を集めた。',
         'certain': '内訳を絞った結果、確定した人外を優先。',
         'commitment': '勝ち筋が近く、自分の提案を優先。',
         'draw': '勝ち筋が近く、引き分けを残せる方を優先。',
@@ -162,4 +166,19 @@ def remember(view, target, criterion, ranking, avoid, plan):
             '勝ち筋に差がつかず、狼の可能性とそれまでの議論を重視したよ。')
     else:
         reason = '他の候補を吊った後の展開と比べて、こちらの方が勝ち筋を残せると見たよ。'
+    if advanced.get():
+        own = records(view.events).get(actor, ())
+        reading = next((c for c in reversed(own) if c.role is Role.SEER and c.target == target), None)
+        if reading and reading.is_wolf is False:
+            evidence = f"私が席{target}に出した判定は○だよ。"
+            if leading:
+                reason = "同票を続けるより、最多票の候補から決着を選んだよ。"
+            elif view.variant == "F":
+                reason = "それでも狂人やスパイの可能性は残ると考えたよ。"
+            else:
+                reason = "それでも狂人の可能性は残ると考えたよ。"
+        elif reading and reading.is_wolf:
+            evidence, reason = f"私の占いで席{target}が●だった。", "その結果を優先したよ。"
+        elif criterion == "rally":
+            reason = "私だけで押すより、既にほかの人も挙げた候補に票を集めたかった。"
     return VoteMemory(view.day, view.round, target, proposal, why, evidence + reason, cover)

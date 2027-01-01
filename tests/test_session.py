@@ -92,7 +92,7 @@ class SessionTests(unittest.TestCase):
         watch.act({"type": "pov", "seat": None})
         self.assertEqual(snapshot(watch), public)
 
-    def test_human_requests_divination_and_ai_follows_through(self):
+    def agreed_divination(self, runoff):
         """A real conversation, early close, first ballot and the agreed night action."""
         s = Session("A", seed=1, requested="villager", samples=1)
         s.act({"type": "step"})
@@ -105,10 +105,19 @@ class SessionTests(unittest.TestCase):
         answer = snapshot(s)["events"][-1]
         self.assertEqual((answer["actor"], answer["dialogue"]["kind"]), (6, "agree"))
         s.act({"type": "end_day"})
-        for _ in range(4):
+        for index in range(4):
             if snapshot(s)["phase"] != "voting":
                 break
-            s.act({"type": "vote", "target": 9})
+            s.act({"type": "vote", "target": 9 if index == 0 else runoff})
         s.act({"type": "step"})
+        return s
+
+    def test_executed_seer_cannot_honor_request(self):
+        s = self.agreed_divination(9)
+        self.assertNotIn(6, s.game.alive)
+        self.assertNotIn(6, dict(s.game.reports[1].divinations))
+
+    def test_human_requests_divination_and_ai_follows_through(self):
+        s = self.agreed_divination(5)
         self.assertIn((6, 1), s.game.reports[1].divinations)
         self.assertFalse(snapshot(s)["private"])
