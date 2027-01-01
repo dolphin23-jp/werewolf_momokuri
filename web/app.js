@@ -313,6 +313,28 @@ function researchReview(study){
  ${parts.map(p=>p.startsWith('## ')?'<h4>'+label(p.slice(3))+'</h4>':'<p>'+label(p)+'</p>').join('')}
  </details>`;
 }
+function socialReview(d){
+ if(!d.social)return '';
+ const axes=[['village','村陣営'],['claim','役職の申告'],['reasoning','推理の根拠'],['candor','申告の誠実さ'],
+             ['consistency','宣言と初票'],['leadership','賛同の獲得'],['cooperation','対話への応答']];
+ const score=(v,i)=>v==null?'—':i<2?percent(v):Math.round(100*v)+'点';
+ const actor=names[d.actor],proposal=d.memory?.proposal;
+ const commitment=proposal==null?'候補の表明なし':(d.social.pledged?'投票宣言':'候補への言及')+'　'+names[proposal];
+ return `<details class="relations"><summary>他者理解と信用　${d.social.others.length}人</summary>
+ <p>${commitment}。開票前の${actor}の見立てです。相手の本心は読めません。</p>
+ <p>上の2項目は推定値。残りは50点を基準にした行動の目安で、材料がない項目は「—」です。</p>
+ ${d.social.others.map(r=>{
+  const other=names[r.other];
+  const vote=r.likely_vote==null?'複数の候補が同率':names[r.likely_vote]+' '+percent(r.vote_share);
+  const evidence=(who,notes)=>notes.length?'<p><b>'+who+'</b>　'+notes.map(label).join(' ／ ')+'</p>':'';
+  return `<details><summary>${other}　投票予想　${vote}</summary>
+  <p>${other}が${actor}を狼と疑う度合いは${percent(r.suspicion_of_me)}、投票する見込みは${percent(r.vote_for_me)}。</p>
+  <table><thead><tr><th>項目</th><th>${actor}から<br>${other}へ</th><th>${other}から<br>${actor}へ（推定）</th></tr></thead>
+  <tbody>${axes.map(([key,name],i)=>`<tr><th>${name}</th><td>${score(r.trust[key],i)}</td><td>${score(r.perceived[key],i)}</td></tr>`).join('')}</tbody></table>
+  ${evidence(other+'の行動',r.trust.evidence)}${evidence(actor+'の行動',r.perceived.evidence)}
+  </details>`;
+ }).join('')}</details>`;
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
@@ -326,6 +348,7 @@ function thoughts(){
   ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
   ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
   <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
+  ${socialReview(d)}
   ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
   <details><summary>候補別の先読み結果（各${d.samples}試行）</summary>
   ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${Math.round(o.win*d.samples)}勝 / ${d.samples}回（${percent(o.win)}）</div>`).join('')}</details>
@@ -407,7 +430,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);

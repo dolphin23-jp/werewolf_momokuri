@@ -18,6 +18,7 @@ from .outcome import Outcome, Preference, Side, evaluate
 from .rebuttal import propose_rebuttal
 from .roles import Role, deal
 from .perspective import Observer, Perspective
+from .relationships import Reading, Trust, understand
 from .strategy import Adjustment, Decision, Move, Option, decide
 from .talk import propose_claim, propose_nomination, propose_plan, propose_reaction, propose_statement
 from .votes import vote_reasons
@@ -25,6 +26,7 @@ from .dialogue import Dialogue, DialogueKind, converse, parse_dialogue, propose_
 from .session import Session
 
 __all__ = [
+    "Reading", "Trust", "understand",
     "Session", "Perspective", "Observer", "Adjustment",
     "Dialogue", "DialogueKind", "converse", "parse_dialogue", "propose_dialogue",
     "LineKind", "LineRead",

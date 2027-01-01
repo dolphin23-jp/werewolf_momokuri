@@ -10,9 +10,10 @@ from .session import Session, _event, public_log
 
 from .adaptation import Trends, trends, validate
 from ._policy import CHAMPION, policy
-from .version import advanced, discovery, legacy, modern, research
+from .version import advanced, discovery, integrated, legacy, modern, research
 
-FORMAT = "momokuri-38.1"
+FORMAT = "momokuri-40.1"
+PHASE38 = "momokuri-38.1"
 PHASE34 = "momokuri-34.1"
 PHASE33 = "momokuri-33.1"
 PHASE30 = "momokuri-30.1"
@@ -78,7 +79,7 @@ class Record:
             raise ValueError("村の設定を読み取れません。")
         self.setup = dict(variant=variant, seed=seed, human=human, requested=requested, samples=samples)
         self._trends = None
-        if version in (FORMAT, PHASE34) and variant == "F":
+        if version in (FORMAT, PHASE38, PHASE34) and variant == "F":
             self._trends = Trends(validate([] if history is None else history))
         elif history is not None:
             raise ValueError("この対局に戦術履歴は指定できません。")
@@ -93,16 +94,18 @@ class Record:
         self._mark()
 
     def _run(self, function, *args, **kwargs):
-        current = modern.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21))
-        rules = advanced.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29))
-        explore = discovery.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30))
-        trained = policy.set(CHAMPION if self.version in (FORMAT, PHASE34, PHASE33) else None)
-        explore_orders = research.set(self.version == FORMAT)
+        current = modern.set(self.version in (FORMAT, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21))
+        rules = advanced.set(self.version in (FORMAT, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29))
+        explore = discovery.set(self.version in (FORMAT, PHASE38, PHASE34, PHASE33, PHASE30))
+        trained = policy.set(CHAMPION if self.version in (FORMAT, PHASE38, PHASE34, PHASE33) else None)
+        explore_orders = research.set(self.version in (FORMAT, PHASE38))
+        minds = integrated.set(self.version == FORMAT)
         prior = trends.set(self._trends)
         token = legacy.set(self.version == OLD)
         try:
             return function(*args, **kwargs)
         finally:
+            integrated.reset(minds)
             research.reset(explore_orders)
             trends.reset(prior)
             policy.reset(trained)
@@ -154,12 +157,12 @@ class Record:
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)
                 or data["setup"].keys() != ({"variant", "seed", "human", "requested", "samples"}
-                    | ({"history"} if data["format"] in (FORMAT, PHASE34) and data["setup"].get("variant") == "F" else set()))
+                    | ({"history"} if data["format"] in (FORMAT, PHASE38, PHASE34) and data["setup"].get("variant") == "F" else set()))
                 or ("history" in data["setup"] and not isinstance(data["setup"]["history"], list))
                 or not isinstance(data["actions"], list) or len(data["actions"]) > _MAX_ACTIONS
                 or _checksum({k: v for k, v in data.items() if k != "checksum"}) != data["checksum"]):

@@ -12,7 +12,7 @@ from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import advanced
+from .version import advanced, integrated
 from .ballot import declarations, firm
 
 
@@ -43,16 +43,17 @@ class Signals:
     contenders: frozenset[int] = frozenset()
     seers: frozenset[int] = frozenset()
     promises: frozenset[int] = frozenset()
+    tentative: frozenset[int] = frozenset()
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        return cls._public(public)
+        return cls._public(public, integrated.get())
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View) -> "Signals":
+    def _public(cls, view: View, social: bool) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
@@ -71,7 +72,8 @@ class Signals:
         seers = frozenset(i for i, r in claims.items() if r is Role.SEER)
         promises = frozenset(i for i, e in declarations(view).items() if firm(e))
         return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused,
-                   contenders, seers, promises)
+                   contenders, seers, promises,
+                   frozenset(declarations(view)) - promises if social else frozenset())
 
     @property
     def likely_targets(self) -> frozenset[int]:
@@ -176,6 +178,8 @@ class Forecast:
         follow = .75
         if self.advanced:
             follow = .78 if voter in self.signals.promises else .52
+            if voter in self.signals.tentative:
+                follow = .30
         if stated in choices and self.rng.random() < follow:
             return stated
         accused = self.signals.credible_black & choices

@@ -65,7 +65,10 @@ class DialogueTests(unittest.TestCase):
             self.assertIsNone(propose_dialogue(g.view(seat)))
 
     def test_sharing_a_suspicion_does_not_imply_a_vote(self):
-        g = opening()
+        # No known fox competing with the request. The conflicting case
+        # is exercised for both versions in test_relationships.
+        g = Game("A", roles=swap(A, 0, 8))
+        g.resolve_night(divinations={4: 1, 5: 2})
         g.nominate(3, 1, "席1かな")
         converse(g, 6, "席3、席1に投票して")
         msg = propose_dialogue(g.view(3))

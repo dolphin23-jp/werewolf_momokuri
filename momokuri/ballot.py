@@ -1,23 +1,27 @@
 """Plan and remember a vote using only the acting seat's information."""
 
 from collections import Counter
+from dataclasses import dataclass
 
 from .events import Ballot, DialogueKind as K, Speech, VoteMemory
 from .roles import Role
 from .claims import records
-from .version import advanced
+from .version import advanced, integrated
+from .positions import pledge, positions
+from ._tactics import FoxPlan, fox_plan
 
 
 VILLAGE = {Role.SEER, Role.MEDIUM, Role.HUNTER, Role.MAGICIAN, Role.VILLAGER, Role.NOBLE}
 
 
 def declarations(view):
-    return {e.actor: e for e in view.events if isinstance(e, Speech) and e.day == view.day
-            and e.nomination is not None}
+    return positions(view.events, view.day)
 
 
 def firm(event):
     """A challenge or an answer about suspicions isn't a promise to vote."""
+    if integrated.get():
+        return pledge(event)
     if event.dialogue:
         return event.dialogue.kind in (K.AGREE, K.VOTE, K.NOMINATE, K.FOLLOW, K.COUNTER, K.PP)
     return not event.reason and any(s in event.text for s in ('吊りたい', '投票したい', '入れたい',
@@ -36,6 +40,37 @@ def definite(view, belief, risks, plan):
     if plan or not wolves:
         return frozenset()
     return frozenset(t for t in wolves if risks[t].fox_win == 0)
+
+
+@dataclass(frozen=True)
+class BallotGuide:
+    certain: frozenset[int]
+    plan: FoxPlan | None
+    joint: int | None
+
+    def accepts(self, target):
+        if self.joint is not None:
+            return target == self.joint
+        if self.certain:
+            return target in self.certain
+        return not self.plan or target != self.plan.hold
+
+
+def guide(view, belief, risks=None):
+    """Coordinate public proposals and private votes without publishing private proofs."""
+    from ._council import council
+    from .discovery import TOWN
+    role = dict(view.known_roles)[view.seat]
+    risks = risks if risks is not None else belief.execution_risks()
+    plan = (fox_plan(belief, voter=view.seat, risks=risks)
+            if role not in (Role.FOX, Role.BAT) else None)
+    certain = definite(view, belief, risks, plan)
+    joint = None
+    if view.round == 1 and role in TOWN:
+        line = council(view)
+        if line and line.target in view.alive - {view.seat}:
+            joint = line.target
+    return BallotGuide(certain, plan, joint)
 
 
 def previous_votes(view, target):
@@ -68,6 +103,13 @@ def shortlist(view, belief):
     pack = {i for i, r in view.known_roles if r is Role.WOLF}
     if role in (Role.WOLF, Role.SPY):
         candidates = candidates - pack
+    if integrated.get() and role in VILLAGE:
+        advice = guide(view, belief, risks)
+        # A fallback answer should not volunteer an unannounced private result.
+        candidates = {i for i in candidates if advice.accepts(i)}
+        if advice.certain and advice.joint is None:
+            public_black = {c.target for c in records(view.events).get(actor, ()) if c.is_wolf}
+            candidates &= public_black
     if not candidates:
         return None
     calls = declarations(view)

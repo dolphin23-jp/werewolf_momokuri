@@ -13,3 +13,5 @@ discovery = ContextVar("phase30", default=True)
 
 # Opt in for 38.1 journals. Historical training scripts use the earlier policy.
 research = ContextVar("phase38", default=False)
+
+integrated = ContextVar("phase40", default=True)

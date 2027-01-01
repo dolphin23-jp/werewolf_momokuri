@@ -14,6 +14,7 @@ from momokuri._policy import CHALLENGER, CHAMPION, Pack, Policy, Village, policy
 from momokuri.evolution import scenarios
 from momokuri.record import PHASE33, PHASE30
 from momokuri.session import Session
+from momokuri.version import integrated
 
 EXTRA = (*scenarios(10001, 16), 10207, 10381)
 
@@ -21,6 +22,7 @@ EXTRA = (*scenarios(10001, 16), 10207, 10381)
 def evaluate(task):
     # A training candidate has no released journal format.
     seed, candidate = task
+    previous = integrated.set(False)
     token = policy.set(candidate)
     try:
         session = Session("F", seed=seed, human=None, samples=4)
@@ -32,6 +34,7 @@ def evaluate(task):
         return dict(seed=seed, policy=asdict(candidate), roles=state["roles"],
                     eligible=survived(state), side=state["outcome"]["side"], events=state["events"])
     finally:
+        integrated.reset(previous)
         policy.reset(token)
 
 

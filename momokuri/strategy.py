@@ -18,13 +18,14 @@ from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
 from .roles import Role
-from .version import advanced, legacy, modern
+from .version import advanced, integrated, legacy, modern
+from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
 from ._counterplay import raid
 from ._council import council
 from .discovery import TOWN
-from .ballot import declarations, definite, firm, remember, VILLAGE
+from .ballot import declarations, definite, firm, guide, remember, VILLAGE
 from .events import VoteMemory
 from .social import coalition, temperament, STYLES
 
@@ -76,6 +77,8 @@ class Decision:
     perspective: Perspective | None = None
     adjustments: tuple[Adjustment, ...] = ()
     memory: VoteMemory | None = None
+    readings: tuple[Reading, ...] = ()
+    pledged: bool = False
 
     @property
     def target(self) -> int | None:
@@ -443,7 +446,10 @@ def decide(
     trust = belief.credibility()
     risks = belief.execution_risks() if kind is Move.VOTE else {}
     plan = None
-    if risks and role not in (Role.FOX, Role.BAT):
+    advice = guide(view, belief, risks) if risks and integrated.get() else None
+    if advice:
+        plan = advice.plan
+    elif risks and role not in (Role.FOX, Role.BAT):
         plan = fox_plan(belief, voter=view.seat, risks=risks)
     signals = Signals.from_view(view)
     power_trust = {i: score for i, score in trust.items() if i in signals.powers}
@@ -460,7 +466,7 @@ def decide(
     certain = frozenset()
     promise = False
     if modern.get() and kind is Move.VOTE:
-        certain = definite(view, belief, risks, plan)
+        certain = advice.certain if advice else definite(view, belief, risks, plan)
         if certain:
             focus = certain
         if declared is not None:
@@ -468,9 +474,19 @@ def decide(
             promise = (speech is not None and firm(speech)
                        and not (role in VILLAGE and not belief.possible_roles(declared) & {Role.WOLF, Role.FOX})
                        and not (role in (Role.WOLF, Role.SPY) and dict(view.known_roles).get(declared) is Role.WOLF))
+    pledged = bool(advice and view.seat in signals.promises)
+    if advice and not pledged and role in VILLAGE:
+        declared = None
     board = perspective(view)
+    readings = _understand(view, belief, board) if advice else ()
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
+    if readings and role in VILLAGE and view.round == 1 and not (plan or certain or advice.joint is not None):
+        for target, amount in recommendations(readings).items():
+            if target in targets and amount:
+                priority[target] += amount
+                adjustments += (Adjustment(target, "social", amount,
+                    f"席{target}を推す人の根拠や過去の行動を考慮。僅差の優先度 {amount:+.3f}。"),)
     counter = rally(view) if advanced.get() and kind is Move.VOTE and not plan else None
     if counter and risks[counter.target].fox_win < .30:
         focus = frozenset({counter.target})
@@ -508,7 +524,7 @@ def decide(
             f"護衛指定から襲撃先を{candidates}人比較。席{victim}が守られる内訳は{total}通り中{covered}通り。"),)
     protocol = None
     if role in TOWN and (joint := council(view)):
-        if kind is Move.VOTE and view.round == 1 and joint.target in targets:
+        if kind is Move.VOTE and view.round == 1 and (advice.joint if advice else joint.target) in targets:
             protocol = frozenset({joint.target})
             plan = None
             certain = frozenset()
@@ -522,6 +538,14 @@ def decide(
             protocol = frozenset({0}) if view.seat in joint.testers else frozenset(targets) - {0}
         if protocol:
             focus = protocol
+    agreement = None
+    if integrated.get() and not protocol and kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
+        from .dialogue import requested_target
+        agreement = requested_target(view, Ability(kind.value))
+        if agreement is not None and agreement in targets:
+            focus = frozenset({agreement})
+            adjustments += (Adjustment(agreement, "agreement", 0,
+                f"昼に引き受けた席{agreement}への能力行使を優先。"),)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -549,6 +573,8 @@ def decide(
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
     memory = None
+    if agreement is not None:
+        criterion = "agreement"
     if attack:
         criterion = "counter_raid"
     if protocol:
@@ -564,4 +590,4 @@ def decide(
         memory = remember(view, ranking[0].target, criterion, ranking, avoid, plan)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
-                    belief.lines, board, adjustments, memory)
+                    belief.lines, board, adjustments, memory, readings, pledged)

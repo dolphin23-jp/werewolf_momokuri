@@ -16,7 +16,7 @@ from .game import Game
 from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
-from .version import research
+from .version import integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -295,7 +295,7 @@ class Session:
             target = choice.target
             if choice.kind is Move.ATTACK:
                 attacks[actor] = choice
-            elif choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
+            elif not integrated.get() and choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
                 agreed = requested_target(v, Ability(choice.kind.value))
                 if (choice.criterion != "council" and agreed is not None
                         and any(o.target == agreed for o in choice.ranking)):
@@ -307,6 +307,9 @@ class Session:
                 "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
                 "target": target, "preferred": choice.target, "samples": choice.samples,
                 **({"memory": asdict(choice.memory)} if choice.memory else {}),
+                **({"social": {"pledged": choice.pledged,
+                               "others": [r.summary() for r in choice.readings]}}
+                   if choice.readings else {}),
                 "criterion": choice.criterion, "ranking": [asdict(o) for o in choice.ranking],
                 "perspective": choice.perspective.summary(actor) if choice.perspective else None,
                 "adjustments": [asdict(a) for a in choice.adjustments if a.target == target],

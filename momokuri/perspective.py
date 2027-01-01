@@ -9,6 +9,8 @@ from .claims import records
 from .events import Ballot, Phase, Speech, View
 from .inference import infer
 from .roles import Role
+from .positions import pledge, positions
+from .version import integrated
 
 
 @dataclass(frozen=True)
@@ -17,6 +19,7 @@ class Observer:
     suspicion: tuple[float, ...]
     trust: tuple[float | None, ...]
     votes: tuple[float, ...]
+    village: tuple[float, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -55,7 +58,7 @@ def perspective(view: View) -> Perspective:
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
     return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
-                             requested_silence=False, minutes=0))
+                             requested_silence=False, minutes=0), integrated.get())
 
 
 def _tilt(probability, factor):
@@ -65,12 +68,14 @@ def _tilt(probability, factor):
 
 
 @lru_cache(maxsize=48)
-def _estimate(view: View) -> Perspective:
+def _estimate(view: View, social: bool) -> Perspective:
     # One public inference for the entire board. Do not cache its roster masks.
     belief = infer(view)
     living = sorted(view.alive)
     wolves = {i: belief.probability({i: Role.WOLF}) for i in living}
     foxes = {i: belief.probability({i: Role.FOX}) for i in living}
+    village = {i: max(0., 1-belief.hostility(i)-belief.probability({i: Role.BAT})) for i in living}
+    calls = positions(view.events, view.day)
     support = belief.credibility()
     baseline = tuple(support.get(i) for i in range(10))
     plan = fox_plan(belief) if view.day >= 3 and view.variant != "B" else None
@@ -102,6 +107,7 @@ def _estimate(view: View) -> Perspective:
         trust = list(baseline)
         trust[i] = None
         suspicion = [0.0] * 10
+        village_read = [0.0] * 10
         weights = [0.0] * 10
         # Assumed public positions are weak signals. A voter can be bluffing.
         for j in targets:
@@ -127,6 +133,7 @@ def _estimate(view: View) -> Perspective:
                 trust[j] = _tilt(trust[j], (0.25 if opposed else 1) / scale)
             if j in reports.get(favored, {}):
                 scale *= 2 if reports[favored][j] else 0.5
+            village_read[j] = _tilt(village[j], 1/scale)
             suspicion[j] = _tilt(wolves[j], scale)
             weights[j] = 0.06 + suspicion[j] + foxes[j]
         total = sum(weights)
@@ -136,7 +143,7 @@ def _estimate(view: View) -> Perspective:
         if current and voted in targets:
             focus, share = voted, 0.65 if view.phase is Phase.VOTING else 0.35
         elif declared in targets:
-            focus, share = declared, 0.65
+            focus, share = declared, (0.30 if social and not pledge(calls[i]) else 0.65)
         elif voted in targets:
             focus, share = voted, 0.20
         else:
@@ -144,7 +151,7 @@ def _estimate(view: View) -> Perspective:
         if focus is not None:
             chances = [p * (1 - share) for p in chances]
             chances[focus] += share
-        return Observer(i, tuple(suspicion), tuple(trust), tuple(chances))
+        return Observer(i, tuple(suspicion), tuple(trust), tuple(chances), tuple(village_read))
 
     rows = tuple(estimate(i) for i in living)
     pressure = tuple(sum(row.votes[j] for row in rows) for j in range(10))

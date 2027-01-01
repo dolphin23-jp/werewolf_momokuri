@@ -270,3 +270,8 @@ nav .resume{color:#1c263c;background:#ffdf9f}
  @keyframes new-life{from{filter:grayscale(1)}45%{filter:brightness(1.85) sepia(.55)}}
  @keyframes departed{from{filter:none}50%{filter:sepia(1) brightness(.75)}}
 }
+.relations details{border-top:1px solid var(--rule);padding:6px 0}
+.relations table{width:100%;border-collapse:collapse;table-layout:fixed;margin:7px 0;text-align:center;font-variant-numeric:tabular-nums}
+.relations th,.relations td{padding:5px 2px;border-bottom:1px solid var(--rule)}
+.relations th:first-child{text-align:left}
+.relations thead{background:#eee9f6;color:#463968}

@@ -6,18 +6,18 @@ import json
 from pathlib import Path
 
 from examples.discovery import audit
-from momokuri.record import FORMAT, PHASE34, Record
+from momokuri.record import PHASE38, PHASE34, Record
 
 
 def compare(old, new):
     original, trial = old["record"], new["record"]
-    if (original["format"] != PHASE34 or trial["format"] != FORMAT
+    if (original["format"] != PHASE34 or trial["format"] != PHASE38
             or original["setup"] != trial["setup"] or old["roles"] != new["roles"]
             or any(a != {"type": "step"} for a in original["actions"] + trial["actions"])):
         raise ValueError("expected matched observation games")
     setup = trial["setup"]
     # Audit the public prefixes in the same version and with the same priors.
-    checked, held = Record(**setup)._run(audit, new)
+    checked, held = Record(**setup, version=PHASE38)._run(audit, new)
     rows = new["review"]["research"]["rows"]
     return dict(seed=setup["seed"], old=old["outcome"]["side"], new=new["outcome"]["side"],
                 changed_nights=old["review"]["reports"] != new["review"]["reports"],
@@ -36,7 +36,7 @@ def play(task):
     if path.exists():
         new = json.loads(path.read_text(encoding="utf-8"))
     else:
-        match = Record(**setup)
+        match = Record(**setup, version=PHASE38)
         for _ in range(500):
             if match.session.game.outcome:
                 break

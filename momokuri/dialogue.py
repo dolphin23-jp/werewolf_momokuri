@@ -10,8 +10,8 @@ from ._exchange import (
 from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
-from .version import advanced, legacy, modern
-from .ballot import shortlist, rationale
+from .version import advanced, integrated, legacy, modern
+from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
 from .inference import infer
@@ -272,6 +272,10 @@ def _respond(view, number, speech, choices):
         joint = council(view)
         if joint and msg.kind is K.GUARD:
             agree = dict(joint.guards).get(actor) == target
+        elif integrated.get() and joint and msg.kind is K.DIVINE and actor in dict(joint.inspections):
+            agree = dict(joint.inspections)[actor] == target
+        elif integrated.get() and joint and msg.kind is K.DIVINE and joint.scan and joint.scan[0] == actor:
+            agree = joint.scan[1] == target
         elif joint and msg.kind is K.DIVINE and joint.testers:
             agree = actor in joint.testers and target == 0
         elif actor in prior:
@@ -283,11 +287,22 @@ def _respond(view, number, speech, choices):
     else:
         role = dict(view.known_roles)[actor]
         pack = {i for i, card in view.known_roles if card is Role.WOLF}
+        advice = (guide(view, infer(view)) if integrated.get() and role in VILLAGE
+                  and msg.kind is K.VOTE else None)
         if msg.kind is K.PP:
             agree = (role in (Role.WOLF, Role.MADMAN) and target not in pack
                      and len(view.alive) <= 5 and (speech.actor in pack or
                      infer(view).probability({speech.actor: Role.WOLF if role is Role.MADMAN
                                               else Role.MADMAN}) >= 0.35))
+        elif advice and not advice.accepts(target):
+            # Counter only from a published result. A private discovery can
+            # veto assent but must not be rendered as a public accusation.
+            alternative = choices.get(actor)
+            if (alternative is not None and advice.accepts(alternative)
+                    and actor in black_reports(view.events).get(alternative, ())
+                    and infer(view).execution_risks()[alternative].fox_win < .30):
+                return reply(number, speech, K.COUNTER, alternative)
+            agree = False
         elif target in pack:
             agree = False
         elif advanced.get() and any(c.role is Role.SEER and c.target == target and c.is_wolf is False
