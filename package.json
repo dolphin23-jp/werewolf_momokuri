@@ -1,0 +1,15 @@
+{
+  "name": "momokuri-council",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "python3 -m web.build",
+    "test:browser": "node web/smoke.cjs"
+  },
+  "dependencies": {
+    "pyodide": "0.27.7"
+  },
+  "devDependencies": {
+    "playwright": "1.58.2"
+  }
+}

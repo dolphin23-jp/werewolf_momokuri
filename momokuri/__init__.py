@@ -17,11 +17,16 @@ from .night import Cause, NightReport, Rules
 from .outcome import Outcome, Preference, Side, evaluate
 from .rebuttal import propose_rebuttal
 from .roles import Role, deal
-from .strategy import Decision, Move, Option, decide
+from .perspective import Observer, Perspective
+from .strategy import Adjustment, Decision, Move, Option, decide
 from .talk import propose_claim, propose_nomination, propose_plan, propose_reaction, propose_statement
 from .votes import vote_reasons
+from .dialogue import Dialogue, DialogueKind, converse, parse_dialogue, propose_dialogue
+from .session import Session
 
 __all__ = [
+    "Session", "Perspective", "Observer", "Adjustment",
+    "Dialogue", "DialogueKind", "converse", "parse_dialogue", "propose_dialogue",
     "LineKind", "LineRead",
     "IntentKind", "IntentRead", "describe_intent",
     "Memory", "Outlook", "Plan", "Tactic", "propose_plan", "recall",

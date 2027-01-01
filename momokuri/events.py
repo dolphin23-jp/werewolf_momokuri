@@ -106,6 +106,32 @@ class Rebuttal:
     round: int | None = None  # Another round of the challenged ballot.
 
 
+class DialogueKind(StrEnum):
+    ASK = auto()
+    WHY = auto()
+    VOTE = auto()
+    DIVINE = auto()
+    GUARD = auto()
+    REVIVE = auto()
+    ANSWER = auto()
+    REFUSE = auto()
+    AGREE = auto()
+    DISSENT = auto()
+    NOMINATE = auto()
+    FOX = auto()
+    PP = auto()
+
+
+@dataclass(frozen=True)
+class Dialogue:
+    """A public question, request, appeal or reply. No hidden orders or reasons."""
+
+    kind: DialogueKind
+    to: int | None = None
+    target: int | None = None
+    reply_to: int | None = None  # One-based speech number within the same day.
+
+
 @dataclass(frozen=True)
 class Speech:
     day: int
@@ -118,6 +144,7 @@ class Speech:
     rebuttal: Rebuttal | None = None
     trust: int | None = None  # Explicit public endorsement, never a private score.
     cites: tuple[int, int] | None = None  # Day and one-based speech number of a questioned proposal.
+    dialogue: Dialogue | None = None
 
 
 @dataclass(frozen=True)

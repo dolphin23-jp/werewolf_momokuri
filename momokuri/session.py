@@ -1,0 +1,269 @@
+"""Interactive play. Only state() crosses the presentation boundary."""
+
+from dataclasses import asdict
+from random import Random
+
+from .autoplay import _attack
+from .claims import active_claims
+from .dialogue import converse, propose_dialogue, requested_target
+from .events import Ability, Claim, Phase, Tactic
+from .game import Game
+from .rebuttal import propose_rebuttal, replies
+from .roles import Role
+from .strategy import Move, _options, decide
+from .talk import propose_claim, propose_plan, reaction
+from .votes import describe, vote_reasons
+
+
+def _event(item):
+    return {"type": type(item).__name__.lower(), **asdict(item)}
+
+
+def _choices(view):
+    """Return public citations available to the human speaker right now."""
+    challenges = {r: describe(r, view.events) for r in vote_reasons(view.events)
+                  if r.actor != view.seat and r.actor in view.alive}
+    return {"challenge": challenges, "rebut": replies(view, view.seat)}
+
+
+class Session:
+    """Human in one seat, or an observer who may switch seats at any time."""
+
+    def __init__(self, variant="A", *, seed=0, human=1, requested=None, samples=2):
+        if type(seed) is not int or type(samples) is not int or samples < 1:
+            raise ValueError("シードは整数、試行数は正の整数を指定してください。")
+        if human is not None and (type(human) is not int or human not in range(1, 10)):
+            raise ValueError("参加席は1から9です。")
+        self.human = self.pov = human
+        self.seed, self.samples = seed, samples
+        self._talk_seed = Random(f"talk:{variant}:{seed}").getrandbits(64)
+        self.game = Game(variant, seed=seed, seat=human or 1,
+                         requested=Role(requested) if requested is not None else None)
+        self._done = self._reacted = False
+        self._decisions = []
+        self._plans = []
+        self._prepare_night()
+
+    def _need(self):
+        g = self.game
+        if self.human not in g.alive or g.phase is Phase.ENDED:
+            return None, []
+        view = g.view(self.human)
+        if view.phase is Phase.DAY:
+            return None, sorted(view.alive - {self.human})
+        options = _options(view, dict(view.known_roles)[self.human])
+        if not options or (options[0] is Move.ATTACK and view.day == 1):
+            return None, []
+        return options[0], [i for i in options[1] if i is not None]
+
+    def state(self):
+        """Only seat-visible fields until the game ends, including while dead."""
+        g = self.game
+        view = g.view(self.pov)
+        known, claims = dict(view.known_roles), active_claims(view.events)
+        need, targets = self._need()
+        choices = _choices(view) if self.human in view.alive and view.phase is Phase.DAY else {}
+        outcome = review = None
+        if view.outcome is not None:
+            outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
+            review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
+                      "decisions": self._decisions, "plans": self._plans}
+        return {
+            "variant": view.variant, "day": view.day, "phase": view.phase,
+            "round": view.round, "minutes": view.minutes, "human": self.human, "pov": self.pov,
+            "alive": sorted(view.alive), "roles": [known.get(i) for i in range(10)],
+            "claims": [claims.get(i) for i in range(10)],
+            "events": [_event(e) for e in view.events], "private": [_event(e) for e in view.private],
+            "need": need, "targets": targets, "own_vote": view.own_vote,
+            "discussion_done": self._done and view.phase is Phase.DAY,
+            "challenges": list(choices.get("challenge", {}).values()),
+            "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
+        }
+
+    def act(self, action: dict) -> None:
+        """Advance one public step, or commit a human input without auto-speaking."""
+        g, actor = self.game, self.human
+        kind, target = action.get("type"), action.get("target")
+        if kind == "pov":
+            if actor is not None and g.phase is not Phase.ENDED:
+                raise ValueError("参加中は他の席の視点を見られません。")
+            self.pov = g.view(action.get("seat")).seat
+            return
+        if g.phase is Phase.ENDED:
+            raise ValueError("対局は終了しました。")
+        need, targets = self._need()
+        if kind == "step":
+            if need is not None:
+                raise ValueError("先に自分の行動を選んでください。")
+            if g.phase is Phase.NIGHT:
+                self._night(None)
+            elif g.phase is Phase.VOTING:
+                self._ballot()
+            else:
+                self._discussion()
+            return
+        if actor not in g.alive:
+            raise ValueError("生存中の参加席だけが行動できます。")
+        if kind == "night" and g.phase is Phase.NIGHT:
+            if target is None:
+                if need not in (None, Move.DEPART, Move.REVIVE):
+                    raise ValueError("夜の行動先を選んでください。")
+            elif type(target) is not int or target not in targets:
+                raise ValueError("この席を夜の行動先には選べません。")
+            self._night(target)
+        elif kind == "whisper":
+            play = action.get("play")
+            g.whisper(actor, action.get("text"), fake_seer=action.get("fake_seer"),
+                      play=Tactic(play) if play is not None else None)
+        elif kind == "vote":
+            g.vote(actor, target)
+            if g.phase is Phase.VOTING:
+                self._ballot()
+        elif g.phase is Phase.DAY:
+            self._human_speech(action)
+            self._done = False
+        else:
+            raise ValueError("今はその行動を選べません。")
+
+    def _human_speech(self, action):
+        g, actor = self.game, self.human
+        kind, text = action.get("type"), action.get("text")
+        if kind == "end_day":
+            g.open_voting()
+        elif kind == "claim":
+            g.claim(actor, Claim(Role(action.get("role")), action.get("night"), action.get("target"),
+                                 action.get("is_wolf"), action.get("retract", False)))
+        elif kind == "nominate":
+            target = action.get("target")
+            g.nominate(actor, target, text or f"席{target}を吊りたい。", trust=action.get("trust"))
+        elif kind == "speak":
+            if not isinstance(text, str) or not text.strip():
+                raise ValueError("発言を入力してください。")
+            if action.get("trust") is not None:
+                g.speak(actor, text, trust=action["trust"])
+            else:
+                converse(g, actor, text)
+        elif kind in ("challenge", "rebut"):
+            options = list(_choices(g.view(actor))[kind])
+            index = action.get("index")
+            if type(index) is not int or index not in range(len(options)):
+                raise ValueError("利用できる発言を選んでください。")
+            if kind == "challenge":
+                g.challenge(actor, options[index])
+            else:
+                g.rebut(actor, options[index])
+        else:
+            raise ValueError("不明な行動です。")
+
+    def _discussion(self):
+        g = self.game
+        if self._done:
+            return
+        order = sorted(g.alive - {self.human})
+        Random(f"speakers:{self._talk_seed}:{g.day}").shuffle(order)
+        views = [g.view(i) for i in order]
+        for v in views:
+            message = propose_dialogue(v, initiate=False)
+            if message is not None:
+                return converse(g, v.seat, message)
+        if not self._reacted and g.minutes >= 120:
+            for v in views:
+                comment = reaction(v)
+                if comment:
+                    self._reacted = True
+                    return g.speak(v.seat, comment[0], trust=comment[1])
+        for v in views:
+            claim = propose_claim(v, seed=self._talk_seed)
+            if claim is not None:
+                return g.claim(v.seat, claim)
+        for v in views:
+            reply = propose_rebuttal(v)
+            if reply is not None:
+                return g.rebut(v.seat, reply)
+        for v in views:
+            plan = propose_plan(v)
+            if plan is None:
+                continue
+            if plan.reason:
+                g.challenge(v.seat, plan.reason, recall=True)
+            else:
+                g.nominate(v.seat, plan.target, plan.text, trust=plan.trust, cites=plan.cites)
+            self._plans.append({"day": v.day, "actor": v.seat, "target": plan.target,
+                                "tactic": plan.tactic, "focus": plan.focus, "text": plan.text})
+            return
+        for v in views:
+            message = propose_dialogue(v, initiate=True)
+            if message is not None:
+                return converse(g, v.seat, message)
+        self._done = True
+        if self.human not in g.alive:
+            g.open_voting()
+
+    def _choice(self, view):
+        key = f"move:{view.variant}:{self.seed}:{view.day}:{view.phase}:{view.round}:{view.seat}"
+        return decide(view, seed=Random(key).getrandbits(64), samples=self.samples)
+
+    def _prepare_night(self):
+        """A human wolf hears the partner's suggestion before committing the pack's order."""
+        g = self.game
+        self._partner = {}
+        if self.human not in g.alive or g.roles[self.human] is not Role.WOLF:
+            return
+        for actor, role in g.view(self.human).known_roles:
+            if actor == self.human or actor not in g.alive or role is not Role.WOLF:
+                continue
+            choice = self._choice(g.view(actor))
+            self._partner[actor] = choice
+            line = ("今夜は席0を襲うよ。明日の騙りや動きを相談しよう。" if g.day == 1
+                    else f"今夜は席{choice.target}を噛みたい。最後は任せるよ。")
+            g.whisper(actor, line)
+
+    def _orders(self):
+        """Collect votes or orders from independent seat views before any commit."""
+        g = self.game
+        orders = {move: {} for move in Move}
+        attacks = {}
+        for actor in sorted(g.alive - {self.human}):
+            v = g.view(actor)
+            choice = self._partner.get(actor) or self._choice(v)
+            if choice is None:
+                continue
+            target = choice.target
+            if choice.kind is Move.ATTACK:
+                attacks[actor] = choice
+            elif choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
+                agreed = requested_target(v, Ability(choice.kind.value))
+                if agreed is not None and any(o.target == agreed for o in choice.ranking):
+                    target = agreed
+            orders[choice.kind][actor] = target
+            self._decisions.append({
+                "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
+                "target": target, "preferred": choice.target, "samples": choice.samples,
+                "criterion": choice.criterion, "ranking": [asdict(o) for o in choice.ranking],
+                "perspective": choice.perspective.summary(actor) if choice.perspective else None,
+                "adjustments": [asdict(a) for a in choice.adjustments if a.target == target],
+            })
+        return orders, attacks
+
+    def _night(self, target):
+        g = self.game
+        orders, attacks = self._orders()
+        need, _ = self._need()
+        if need is not None:
+            orders[need][self.human] = target
+        if self.human in g.alive and g.roles[self.human] is Role.WOLF:
+            attack = 0 if g.day == 1 else target
+        else:
+            attack = _attack(g, attacks, self._talk_seed, True)
+        g.resolve_night(attack=attack, divinations=orders[Move.DIVINE], guards=orders[Move.GUARD],
+                        revive=next(iter(orders[Move.REVIVE].values()), None),
+                        depart=any(t is not None for t in orders[Move.DEPART].values()))
+        self._done = self._reacted = False
+        self._partner.clear()
+
+    def _ballot(self):
+        orders, _ = self._orders()
+        for actor, target in orders[Move.VOTE].items():
+            self.game.vote(actor, target)
+        if self.game.phase is Phase.NIGHT:
+            self._prepare_night()

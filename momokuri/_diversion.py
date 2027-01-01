@@ -8,6 +8,7 @@ from ._tactics import MIN_CREDIBILITY
 from .claims import records
 from .events import Phase, Speech, View
 from .inference import Belief
+from .perspective import perspective
 from .roles import Role
 from .votes import describe
 
@@ -42,8 +43,9 @@ def diversion(view: View, belief: Belief, eligible: frozenset[int]) -> Plan | No
              if i in others and reports[0].role is Role.SEER}
     fox = role is Role.FOX
     hold = max(sorted(others), key=wolf.get)
+    board = perspective(view)
     if fox:
-        exposed = pressure[seat] or any(c.target == seat and c.is_wolf
+        exposed = board.pressure[seat] >= 1.6 or pressure[seat] or any(c.target == seat and c.is_wolf
                                         for reports in seers.values() for c in reports)
         watched = any(trust.get(i, 0) >= MIN_CREDIBILITY for i in seers)
         if wolf[hold] < 0.45 or not (exposed or watched):
@@ -67,6 +69,12 @@ def diversion(view: View, belief: Belief, eligible: frozenset[int]) -> Plan | No
             return
         score = (finish if fox else -finish) - wolf[actor] + 0.5 * wolf.get(opponent, 0)
         score += 0.25 * trust.get(actor, 0) + 0.3 * conflict
+        # A plausible alternative needs support from *other* voters. A
+        # credible seer, while dangerous to us, is also harder to dislodge.
+        backing = board.pressure[actor] - board.observer(seat).votes[actor]
+        score += 0.3 * min(1.5, backing) - 0.2 * (board.trust[actor] or 0)
+        if opponent in view.alive:
+            score += 0.2 * board.observer(actor).votes[opponent] * wolf.get(opponent, 0)
         focus = hold if fox and wolf.get(opponent, 0) < 0.45 else opponent
         options.append((score, Plan(actor, text, tactic=Tactic.DECOY if fox else Tactic.SPLIT,
                                     focus=focus, reason=reason)))

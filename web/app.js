@@ -1,0 +1,550 @@
+'use strict';
+const $ = id => document.getElementById(id);
+const bundle=JSON.parse($('engine-data').textContent);
+const source=URL.createObjectURL(new Blob([$('worker-code').textContent],{type:'text/javascript'}));
+const worker=new Worker(source);
+URL.revokeObjectURL(source);
+worker.postMessage({bundle});
+
+const names = ['村長','モモ','レオン','リリィ','シオン','ガルド','ノエル','ルカ','ツバキ','フィン'];
+const people = ['村の創始者の家系。初日の襲撃先。','花屋の看板娘。季節の草花に詳しい。','旅の剣士。村外れの道を見張っている。','焼き菓子が自慢のパン職人。','古い記録を守る図書館司書。','祭りの準備に忙しい鍛冶屋。','星の動きを追う旅の占星家。','森と村を行き来する薬草採り。','遠い国から来た人形師。','噂を集めて歌にする吟遊詩人。'];
+const ids = names.map((_,i)=>i);
+const icons = {
+ player:'M16 8a4 4 0 1 0-8 0a4 4 0 1 0 8 0M4 21v-2c0-8 16-8 16 0v2',
+ eye:'M2 12Q12 -3 22 12Q12 27 2 12M15 12a3 3 0 1 0-6 0a3 3 0 1 0 6 0',
+ book:'M12 6Q7 3 2 5V19Q7 17 12 20Q17 17 22 19V5Q17 3 12 6V20',
+ full:'M8 3H3V8M16 3H21V8M3 16V21H8M21 16V21H16',
+ next:'M4 12H20M14 6L20 12 14 18',
+ close:'M6 6L18 18M6 18L18 6',
+ sun:'M17 12a5 5 0 1 0-10 0a5 5 0 1 0 10 0M12 1V4M12 20V23M1 12H4M20 12H23M4 4l2 2M18 18l2 2M4 20l2-2M18 6l2-2',
+ moon:'M20 16A9 9 0 0 1 8 4A9 9 0 1 0 20 16Z',
+ play:'M6 4L19 12 6 20Z',pause:'M8 5V19M16 5V19',step:'M4 5L15 12 4 19ZM19 5V19',
+ send:'M2 4 22 12 2 20 5 12ZM5 12H15',
+ village:'M2 11 12 3 22 11M5 9V21H19V9M10 21V14H14V21',
+ wolf:'M3 3 9 6H15L21 3 19 11 21 15 16 16 12 21 8 16 3 15 5 11ZM8 11L10 12M16 11L14 12M11 16H13',
+ magic:'M15 3 16 7 20 9 16 10 14 14 13 10 9 8 13 7ZM4 20 11 13M5 4V8M3 6H7M18 16V20M16 18H20',
+ shield:'M12 2 20 5V12Q19 18 12 22Q5 18 4 12V5ZM12 6V17',
+ mask:'M2 5 10 8H14L22 5 20 15 16 17 12 14 8 17 4 15ZM7 11l2 1M17 11l-2 1',
+ fox:'M2 3 9 7H15L22 3 19 13 12 21 5 13ZM5 13 12 17 19 13M8 11l1 1M16 11l-1 1',
+ bat:'M2 4Q7 5 9 10L10 7 12 9 14 7 15 10Q17 5 22 4L21 15Q15 12 12 20Q9 12 3 15Z',
+ crown:'M3 6 8 11 12 4 16 11 21 6 19 18H5ZM6 21H18',
+ orb:'M20 10a8 8 0 1 1-16 0a8 8 0 1 1 16 0M6 21H18M8 9 10 6',
+ link:'M10 14Q7 11 11 7L14 4Q20 0 22 7L18 12M14 10Q17 13 13 17L10 20Q4 24 2 17L6 12',
+ people:'M14 8a4 4 0 1 0-8 0a4 4 0 1 0 8 0M3 21V19Q4 13 10 14Q16 13 17 19V21M17 4Q23 8 17 12M19 15Q22 16 22 20',
+ sliders:'M3 6H7M12 6H21M3 17H13M18 17H21M7 3H12V9H7ZM13 14H18V20H13Z'
+};
+const roles={
+ villager:['村人','village','#38765a','発言と票から狼を探して処刑する。村の勝利には、妖狐も先に退場させる必要がある。'],
+ wolf:['人狼','wolf','#ac313b','仲間と相談し、毎晩一人を襲撃。生きた狼が人間以上の人数になれば勝利。妖狐の生存に注意。'],
+ seer:['占い師','orb','#80559f','毎晩一人を占う。狼なら黒、それ以外は白。妖狐を占うと呪殺できる。'],
+ medium:['霊能者','eye','#475ab0','処刑された人が狼だったかを夜が明けると知る。村側。'],
+ hunter:['狩人','shield','#386d98','2日目の夜から自分以外の一人を護衛し、襲撃を防げる。呪殺は防げない。村側。'],
+ madman:['狂人','mask','#95528a','人狼側だが、占い結果は白。人狼が誰かは分からない。'],
+ fox:['妖狐','fox','#ad5a15','襲撃を受けても生き残る。占われると死亡。村か狼が勝利条件を満たしたときに生存していれば勝利。'],
+ bat:['蝙蝠','bat','#655497','陣営を問わず、引き分けを除く決着時に生存していれば個人勝利。'],
+ noble:['貴族','crown','#ae7116','襲撃されたとき、生存する奴隷が代わりに犠牲になる。村側。'],
+ slave:['奴隷','link','#73604f','貴族が誰かを知る。村が勝ち、かつ貴族が死亡していれば個人勝利。'],
+ magician:['魔術師','magic','#276c95','3日目の夜から死亡者を選んで蘇生を試みる。成功率は通常30%、初日犠牲者60%。村側。'],
+ spy:['スパイ','mask','#852749','人狼を知る。2日目の夜以降に任務を終えて離脱し、狼側の勝利を目指す。']
+};
+const extra={A:['seer','hunter','madman','fox','bat'],B:['villager','medium','madman','noble','slave'],C:['medium','hunter','magician','fox','madman'],F:['medium','hunter','hunter','fox','spy']};
+const deck=variant=>['villager','villager','wolf','wolf','seer',...extra[variant]];
+const roleTypes=v=>[...new Set([...deck(v),...(v==='F'?['madman']:[])])];
+const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+const icon=id=>`<svg aria-hidden="true" viewBox="0 0 24 24" class="icon" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[id]}"/></svg>`;
+const btn=(act,label,cls='',attrs='')=>`<button type="button" class="${cls}" data-act="${act}" ${attrs}>${label}</button>`;
+const fullName=i=>`${i} ${names[i]}`;
+const avatars=i=>`<span class="face" style="--fx:${(i%5)*25}%;--fy:${Math.floor(i/5)*100}%"></span>`;
+const roleIcon=r=>`<span class="role-icon" style="--role:${roles[r][2]}">${icon(roles[r][1])}</span>`;
+const opt=(v,label,selected=false)=>`<option value="${v}" ${selected?'selected':''}>${esc(label)}</option>`;
+const seatOpts=(list,value)=>list.map(i=>opt(i,fullName(i),value===i)).join('');
+const crest='<svg class="crest" viewBox="0 0 180 120"><use href="#crest"/></svg>';
+const resultLabel={village:'村の勝利',wolves:'人狼の勝利',fox:'妖狐の勝利',draw:'引き分け'};
+const actions={divine:'占い',vote:'投票',guard:'護衛',revive:'蘇生',attack:'襲撃',depart:'任務完了'};
+const phases={day:'昼の議論',voting:'投票',night:'夜の行動',ended:'終局'};
+const faction=r=>['wolf','spy','madman'].includes(r)?'人狼陣営':r==='fox'?'妖狐陣営':r==='bat'?'単独勝利':'村人陣営';
+const alive=i=>!game||game.alive.includes(i);
+const label=s=>esc(s).replace(/席([0-9])(?![0-9])/g,(_,n)=>names[Number(n)]);
+const percent=x=>Math.round(x*100)+'%';
+const lobby={variant:'A',human:1,requested:''};
+let game=null,ready=false,pending=null,tab='log',draft='',timer=null,auto=false,speed=1;
+let alertTimer,reviewSeat=1;
+
+
+// Adapted from Are-you-werewolf's council/seating.ts. Walk by arc length so
+// that the two ends of a very wide oval still fit portraits. The player sits south.
+function seatLayout(){
+ const board=$('board'),w=board.clientWidth,h=board.clientHeight;
+ const size=Math.max(44,Math.min(142,h*.207,w*.17,(w+h)*.09));
+ const rx=Math.max(1,(w-size-26)/2),ry=Math.max(1,(h-size*1.34-14)/2);
+ for(const [key,value] of Object.entries({size,rx,ry}))board.style.setProperty('--'+key,value+'px');
+ const point=t=>[-rx*Math.sin(t),ry*Math.cos(t)];
+ const path=[0];let prev=point(0);
+ for(let i=1;i<=360;i++){
+  const xy=point(i*Math.PI/180);
+  path.push(path[i-1]+Math.hypot(xy[0]-prev[0],xy[1]-prev[1]));
+  prev=xy;
+ }
+ let j=1;
+ const south=game?.human??lobby.human??1;
+ const order=[south,...ids.filter(i=>i!==0&&i!==south)];order.splice(5,0,0);
+ order.forEach((id,i)=>{
+   const d=path[360]*i/10;
+   while(path[j]<d)j++;
+   const [x,y]=point((j-1+(d-path[j-1])/(path[j]-path[j-1]))*Math.PI/180);
+   const seat=$('seat'+id);
+   if(seat){seat.style.left=(x+w/2)+'px';seat.style.top=(y+h/2)+'px'}
+ });
+}
+new ResizeObserver(seatLayout).observe($('board'));
+function roster(v){
+ const list=deck(v);
+ return `<div class="roster">${[...new Set(list)].map(r=>btn('role:'+r,
+    roleIcon(r)+(v==='F'&&r==='spy'?'スパイ / 狂人':roles[r][0])+`<span class="count">× ${list.filter(x=>x===r).length}</span>`,'role-row')).join('')}</div>`;
+}
+function showLobby(){
+ const {variant:v,human,requested}=lobby;
+ $('panel').className='paper lobby';
+ $('panel').innerHTML=`<div class="between"><h2>村の設定</h2><span class="muted flex">${icon('people')}10人村</span></div>
+ <div class="segment">${btn('join',icon('player')+'参加する','','aria-pressed="'+(human!==null)+'"')+btn('watch',icon('eye')+'観戦する','','aria-pressed="'+(human===null)+'"')}</div>
+ <div><div class="between field-label"><span class="field">配役ルール</span>${btn('guide','役職一覧','link')}</div>
+ <div class="variants">${Object.keys(extra).map(r=>btn('variant:'+r,'特殊'+r,'','aria-pressed="'+(r===v)+'"')).join('')}</div>
+ ${roster(v)}</div>
+ ${human!==null?`<div><label for="requested" class="field">希望役職</label>
+ <select id="requested">${opt('','おまかせ（ランダム）')+roleTypes(v).map(r=>opt(r,roles[r][0],requested===r)).join('')}</select></div>`:
+ '<div><h3>AI同士の対局を観戦</h3><p>全体の公開情報と各席の視点を切り替えられます。</p></div>'}
+ ${btn('start',(pending?'準備中…':human!==null?'入村する':'観戦を始める')+icon('next'),'primary wide','id="start" '+(pending?'disabled':''))}`;
+}
+function renderTable(){
+ const s=game, human=s?s.human:lobby.human;
+ const last=s?.events.at(-1);
+ const current=s?.phase==='day'&&last?.type==='speech'?last:null;
+ const ended=!!s?.outcome;
+ const all=s?.roles||[];
+ $('seats').innerHTML=ids.map(i=>{
+   const me=i===human,role=all[i];
+   const co=s?.claims[i],targeted=s?.need&&s.targets.includes(i);
+   const badge=role?roles[role][0]:co?roles[co][0]+'CO':!s&&me?'あなた':!s&&i===0?'初日':'';
+   const css=['seat',me&&'mine',!alive(i)&&'dead',current?.actor===i&&'speaking',targeted&&'targeted'].filter(Boolean).join(' ');
+   const seatLabel=esc(names[i]);
+   return btn('seat:'+i,avatars(i)+`<span class="number">${i}</span><span class="seat-label">${alive(i)?'':'† ' }${seatLabel}</span>`+
+     (badge?`<span class="badge">${badge}</span>`:''),css,`id="seat${i}" aria-label="席${i} ${seatLabel} ${badge}${alive(i)?'':' 退場'}"`);
+ }).join('');
+ $('center').innerHTML=!s?crest+'<h2>桃栗村</h2><div class="ornament">10人の円卓</div>':
+ ended?crest+`<h2>${resultLabel[s.outcome.side]}</h2><div class="ornament">${s.human!=null&&s.outcome.side!=='draw'?(s.outcome.winners.includes(s.human)?'あなたの勝利':'あなたの敗北'):'終局'}</div>`:
+ current?`<div class="bubble"><b>${names[current.actor]}</b><p>${label(current.text)}</p></div>`:
+ `<div class="stage">${icon(s.phase==='night'?'moon':s.phase==='day'?'sun':'link')}</div><h2>${s.day}日目</h2><div class="ornament">${s.phase==='voting'?'第'+s.round+'回投票':phases[s.phase]}</div>`;
+ $('under').innerHTML=!s?(human==null?icon('eye')+' 観戦モード　全席AI':icon('player')+`<b>${names[human]}</b>${btn('character','キャラ変更') } · AI 8人 ＋ 初日犠牲者`):
+ `<b>特殊${s.variant}</b> · 生存 ${s.alive.length}人 · ${ended?'終局':s.day+'日目 '+phases[s.phase]}${s.phase==='day'?' · 残り '+Math.floor(s.minutes/60)+'時間'+(s.minutes%60?s.minutes%60+'分':''):''}`;
+ seatLayout();
+}
+function render(){
+ $('nav').innerHTML=(game?btn('leave','退村','glass'):'')+btn('help',icon('book')+'遊び方','glass')+
+   (document.fullscreenEnabled?btn('full',icon('full'),'glass square','title="全画面を切り替える" aria-label="全画面を切り替える"'):'');
+ document.body.classList.toggle('playing',!!game);
+ document.body.classList.toggle('light-sky',game?.phase==='day'||game?.phase==='voting');
+ renderTable();
+ if(game)showMatch();else showLobby();
+}
+function notify(text){
+ const n=$('notice');n.hidden=false;n.textContent=text;
+ clearTimeout(alertTimer);alertTimer=setTimeout(()=>n.hidden=true,4500);
+}
+function modal(title,content){
+ stopAuto();
+ const dialog=$('modal');
+ dialog.innerHTML=`<div class="between"><h2 id="modal-title">${esc(title)}</h2>${btn('close',icon('close'),'square','aria-label="閉じる"')}</div>`+content;
+ dialog.showModal();dialog.scrollTop=0;
+}
+function guide(focus=null){
+ const all=roleTypes(game?.variant||lobby.variant);
+ const list=focus?[focus]:all;
+ modal(focus?roles[focus][0]:'役職一覧　特殊'+(game?.variant||lobby.variant),list.map(r=>`<div class="role-info"><h3 class="flex">${roleIcon(r)} ${roles[r][0]}　<small>${faction(r)}</small></h3><p>${roles[r][3]}</p></div>`).join('')+
+  ((game?.variant||lobby.variant)==='F'?'<p>特殊Fのスパイと狂人はどちらか一人が登場します。</p>':'')+(focus?btn('guide','一覧を見る','light wide'):''));
+}
+function help(){
+ modal('遊び方',`<p>昼は議論して一人に投票し、夜は各役職の能力を使います。あなたの勝利条件は役職ごとに異なります。</p>
+ ${btn('guide',icon('book')+'役職と勝利条件','dark wide')}
+ <h3>夜と初日犠牲者</h3><p>初日の襲撃先は村長です。村長は人狼以外のどの役職にもなり、生存・蘇生時はAIとして行動します。狼同士は夜だけ相談できます。</p>
+ <h3>議論と投票</h3><p>「次へ」でAIが発言します。自動進行はいつでも停止できます。昼は仮想12時間。発言で時間が進み、同票なら再投票し、初回を含む4回目も同票なら引き分けます。</p>
+ <h3>話しかける</h3><p>「質問・依頼」から宛先を選ぶか、「席3、誰を疑う？」「席4、席5を占って」などと送ります。名前でも入力できます。定型表現以外は会話ログに残り、AIは文意を自動判定しません。役職の宣言や騙りには「CO」を使います。</p>
+ <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。ページを閉じると対局は終了します。</p>
+ <details><summary>動作環境とライセンス</summary><p>対局はこの端末で実行されます。通信とAPIキーは不要です。</p><pre>${esc($('licenses').textContent)}</pre></details>`);
+}
+
+
+function describePrivate(e){
+ if(e.type==='whisper')return '密話　'+names[e.actor]+'「'+label(e.text)+'」';
+ return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
+}
+function speech(e,number){
+ const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':'';
+ return `<article class="comment ${e.actor===game.human?'self':''}">
+  ${btn('info:'+e.actor,avatars(e.actor),'tiny-face','aria-label="'+names[e.actor]+'"')}
+  <div><b>${names[e.actor]}</b> ${number?'<small class="ordinal">#'+number+'</small>':''} ${tags?'<small class="tag">'+tags+'</small>':''}
+  <div>${label(e.text)}</div></div></article>`;
+}
+function ballot(e){
+ return `<div class="history"><b>${e.day}日目　第${e.round}回投票</b><p>${e.executed!=null?names[e.executed]+' を処刑':'同票'}</p>
+ ${e.votes.map(([a,b])=>`<div class="between"><span>${fullName(a)}</span> → <span>${fullName(b)}</span></div>`).join('')}</div>`;
+}
+function eventLog(e,number){
+ if(e.type==='speech')return speech(e,number);
+ const text=e.type==='dawn'?`${e.day}日目 朝　${e.missing.length?e.missing.map(i=>names[i]).join('・')+' が行方不明':'全員が無事でした'}${e.revived==null?'':' ／ '+names[e.revived]+' が蘇生'}`:
+ e.type==='howl'?e.night+'日目 夜　アオーン…':
+ e.type==='ballot'?'第'+e.round+'回投票　'+(e.executed==null?'同票':names[e.executed]+' を処刑'):'議論を2時間進めました';
+ return `<div class="system">${text}</div>`;
+}
+function welcome(s){
+ if(s.phase!=='night'||s.day!==1)return '';
+ const me=s.human,role=s.roles[me];
+ if(me==null)return '<div class="history"><h3>観戦モード</h3><p>AIの対局を自動で進めます。公開視点から各席の視点に切り替えると、その席の役職や能力結果を確認できます。</p></div>';
+ return `<div class="welcome"><div class="large-face">${avatars(me)}</div>
+   <small>${names[me]} ・ ${faction(role)}</small>
+   <h2>${roleIcon(role)} ${roles[role][0]}</h2>
+   <p>${roles[role][3]}</p>
+   ${s.roles.map((r,i)=>r&&i!==me?'<b>'+names[i]+' は '+roles[r][0]+'</b>':'').join('')}
+   <p>${s.need?'円卓から対象を選んでください。':role==='wolf'?'今夜は村長を襲います。':'今夜の行動はありません。'}</p>
+   </div>`;
+}
+function logContent(){
+ const s=game,empty=text=>`<div class="empty">${text}</div>`;
+ if(tab==='votes')return s.events.filter(e=>e.type==='ballot').map(ballot).reverse().join('')||empty('開票後に全員の投票先が表示されます。');
+ if(tab==='co')return s.events.filter(e=>e.claim).map(e=>`<small>${e.day}日目</small>`+speech(e)).join('')||empty('まだ誰もCOしていません。');
+ if(tab==='private'){
+  const who=s.pov; if(who===null)return empty('視点を選ぶと本人だけの情報が見られます。');
+  const role=s.roles[who];
+  return `<div class="history"><h3 class="flex">${roleIcon(role)}${names[who]}　${roles[role][0]}</h3><p>${roles[role][3]}</p>${s.roles.map((r,i)=>r&&i!==who&&!s.outcome?'<p>'+names[i]+' は '+roles[r][0]+'</p>':'').join('')}</div>`+
+   s.private.map(e=>`<p class="secret">${e.night}日目 夜<br>${describePrivate(e)}</p>`).join('');
+ }
+ if(tab==='result')return `<div class="between"><h3>勝者と配役</h3>${btn('download','記録を保存','link')}</div>`+
+  ids.map(i=>btn('info:'+i,`${avatars(i)}<b>${fullName(i)}</b><span>${roles[s.roles[i]][0]}</span>${s.outcome.winners.includes(i)?'<small class="won">勝利</small>':''}`,'result-row')).join('')+
+  s.review.reports.map(n=>`<div class="history"><b>${n.night}日目の夜</b><p>襲撃先　${names[n.attack]}<br>
+  ${n.deaths.map(([i,c])=>names[i]+'（'+({attack:'襲撃',substitute:'身代わり',curse:'呪殺'}[c])+'）').join('・')||'死者なし'}
+  ${n.revived!=null?'<br>蘇生　'+names[n.revived]:''}${n.departed!=null?'<br>離脱　'+names[n.departed]:''}</p></div>`).join('');
+ if(tab==='thoughts')return thoughts();
+ const intro=`<div class="system">特殊${s.variant}　1日目の夜が始まりました</div>`;
+ const secrets=night=>s.pov===null||s.outcome?'':s.private.filter(e=>e.night===night)
+   .map(e=>`<p class="secret"><b>本人のみ</b>　${describePrivate(e)}</p>`).join('');
+ let number=0;
+ const timeline=s.events.map(e=>{
+   if(e.type==='dawn')number=0;
+   if(e.type==='speech')number++;
+   return eventLog(e,number)+(e.type==='dawn'?secrets(e.day-1):'');
+ }).join('');
+ return intro+welcome(s)+timeline+(s.phase==='night'?secrets(s.day):'');
+}
+function thoughts(){
+ const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
+ const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
+ return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。個人勝率は試行による推定です。</p>
+ <select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ moves.map(p=>`<p class="secret">${p.day}日目　${({defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
+ (ds.map(d=>{
+  const q=d.perspective;
+  return `<div class="history"><b>${d.day}日目 ${d.round&&d.kind==='vote'?'第'+d.round+'回':''}${d.kind==='attack'?'襲撃案':actions[d.kind]}　→ ${names[d.target]??'見送り'}</b>
+  ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
+  ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
+  <details><summary>候補別の個人勝率（各${d.samples}試行）</summary>
+  ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${percent(o.win)}</div>`).join('')}</details>
+  ${q?.observers?.length?`<details><summary>自分への投票を予想</summary>${q.observers.map(o=>`<div class="between"><span>${names[o.seat]}</span>${percent(o.vote)}</div>`).join('')}</details>`:''}
+  </div>`;
+ }).join('')||'<p>この席にAIの判断記録はありません。</p>');
+}
+function mayPlay(){return game.human!==null&&alive(game.human)&&!game.outcome}
+function mayStep(){
+ const s=game;
+ return !s.outcome&&!s.need&&!(s.phase==='day'&&mayPlay()&&s.discussion_done);
+}
+function blockAuto(){
+ return !game||!mayStep()||(mayPlay()&&game.phase==='night')||$('modal').open;
+}
+function controls(){
+ const s=game,me=mayPlay();
+ if(s.outcome)return btn('again','もう一度遊ぶ','primary wide');
+ let tools='';
+ if(s.phase==='day'&&me){
+   tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼','light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
+   btn('vote',s.own_vote==null?'投票':'投票済','light',s.own_vote==null?'':'disabled')}</div>
+   <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>`;
+ }
+ if(s.phase==='night'&&me&&s.roles[s.human]==='wolf')tools+=btn('whisper','仲間と相談する','light wide');
+ if(s.need)return tools+btn('action',s.need==='depart'?'任務の判断をする':actions[s.need]+'先を選ぶ','primary wide');
+ if(me&&s.phase==='night')return tools+btn('step','夜を進める '+icon('next'),'primary wide');
+ if(me&&s.discussion_done)return tools+btn('end_day','議論を終えて投票へ','primary wide');
+ const step=btn('step',icon('step')+'次へ','dark','title="1発言進める"');
+ const pace=btn('speed',speed+'×','light','aria-label="再生速度を変更"');
+ return tools+`<div class="line playbar">${btn('auto',icon(auto?'pause':'play')+(auto?'停止':'自動'),'light')}${pace}${step}${me&&s.phase==='day'?btn('end_day','投票へ','primary'):''}</div>`;
+}
+
+
+function showMatch(){
+ const s=game, end=!!s.outcome, who=s.pov;
+ const wasTyping=document.activeElement?.id==='text', cursor=$('text')?.selectionStart;
+ const prev=$('scroll');
+ const scroll=prev?.dataset.tab===tab?prev:null;
+ const bottom=!scroll||scroll.scrollHeight-scroll.clientHeight-scroll.scrollTop<40;
+ const offset=scroll?.scrollTop||0;
+ const options=end?{result:'結果',log:'議論',votes:'投票',private:'個人',thoughts:'思考'}:{log:'議論',co:'CO',votes:'投票',private:'個人'};
+ $('panel').className='paper match';
+ $('panel').innerHTML=`<div class="between head-row"><h2>${end?'対局結果':s.day+'日目　'+phases[s.phase]}</h2>
+   ${s.human==null||end?`<select id="pov" aria-label="観戦視点">${opt('','公開視点',who===null)+seatOpts(ids,who)}</select>`:
+   btn('role:'+s.roles[s.human],roleIcon(s.roles[s.human])+roles[s.roles[s.human]][0],'role-row')}</div>
+   <div class="tabs">${Object.entries(options).map(([k,v])=>btn('tab:'+k,v,'','aria-pressed="'+(k===tab)+'"')).join('')}</div>
+   <div id="scroll" data-tab="${tab}" tabindex="0">${logContent()}</div>
+   <div class="controller">${controls()}</div><div id="progress" role="status" hidden>AIが考えています…</div>`;
+ const el=$('scroll');
+ el.scrollTop=bottom&&['log','co','private'].includes(tab)?el.scrollHeight:offset;
+ if(wasTyping&&$('text')){ $('text').focus({preventScroll:true});$('text').setSelectionRange(cursor,cursor); }
+ loading();
+}
+function loading(){
+ if($('progress'))$('progress').hidden=!pending;
+ document.querySelectorAll('.controller button:not([data-act="auto"]),#pov,#start').forEach(b=>{
+  if(pending&&!b.disabled){b.disabled=true;b.dataset.waiting=1}
+  else if(!pending&&b.dataset.waiting){b.disabled=false;delete b.dataset.waiting}
+ });
+}
+function stopAuto(){auto=false;clearTimeout(timer);if(game&&$('panel').classList.contains('match'))showMatch()}
+function schedule(){
+ clearTimeout(timer);
+ if(!auto||pending)return;
+ if(blockAuto()){stopAuto();return}
+ timer=setTimeout(()=>send({type:'step'}),speed===8?30:1800/speed);
+}
+function send(action){
+ if(pending)return;
+ pending=action;loading();
+ if(!game)showLobby();
+ if(ready)worker.postMessage(action);
+}
+function handleError(message){
+ const error=message.split('\n').filter(Boolean).at(-1).replace(/^\w+Error: /,'');
+ const mapped={'invalid night for this ability':'その夜はまだ能力を使えません。','a report must concern another seat and a completed night':'自分以外の対象と、過去の夜を選んでください。','a joint play has already been agreed for this night':'今夜の作戦は相談済みです。'};
+ pending=null;stopAuto();render();notify(mapped[error]||error);
+}
+worker.onerror=()=>handleError('AIの起動に失敗しました。最新のブラウザで再読み込みしてください。');
+worker.onmessage=({data})=>{
+ if(data.ready){ready=true;if(pending)worker.postMessage(pending);return}
+ if(data.error){
+  if(data.fatal){
+   pending=null;showLobby();
+   modal('起動できませんでした','<p>最新のChrome、Edge、Safariで開き直してください。</p><p>'+esc(data.error)+'</p>');
+  }else handleError(data.error);
+  return;
+ }
+ const action=pending,prev=game;
+ game=data.state;pending=null;
+ if(action.type==='speak'||game.phase!=='day')draft='';
+ if(action.type==='start'){
+  tab='log';auto=game.human==null;
+  reviewSeat=ids.find(i=>i!==game.human&&i!==0);
+ }
+ if(!prev?.outcome&&game.outcome)tab='result';
+ if(action.type==='pov'&&game.pov!==null&&tab!=='thoughts')tab='private';
+ if(action.type==='whisper')tab='private';
+ if(action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
+ if(action.type==='step'&&game.phase==='day'&&prev?.phase==='night')tab='log';
+ if(blockAuto())auto=false;
+ render();schedule();
+};
+function openAction(value=null,early=false){
+ const s=game,kind=early?'vote':s.need;
+ const list=s.targets;
+ const skip=kind==='depart'||kind==='revive';
+ if(!kind||(!list.length&&!skip)){notify('対象を選べません。');return}
+ const action=kind==='depart'?'任務を完了して離脱する':actions[kind]+'する';
+ modal(kind==='depart'?'任務を完了しますか？':actions[kind]+'先の選択',
+  `<form id="choose"><p>${kind==='depart'?roles.spy[3]:early?'先に投票しても議論には参加できます。投票の変更はできません。':'円卓の席番号と名前を確認してください。'}</p>
+   ${kind==='depart'?'':`<div class="picker">${list.map(i=>`<label><input type="radio" name="target" value="${i}" ${i===value?'checked':''} required><span>${avatars(i)}${fullName(i)}</span></label>`).join('')}</div>`}
+   ${list.length||kind==='depart'?`<button class="primary wide">${action}</button>`:''}
+   ${skip?btn('skip',kind==='depart'?'村に残る':'今夜は見送る','light wide'):''}
+   </form>`);
+}
+function claimForm(){
+ const s=game,own=s.claims[s.human],me=s.roles[s.human],types=roleTypes(s.variant);
+ modal('役職を宣言する',`<p>公開する役職を選びます。実際と違う役職や結果も宣言できます。</p>
+ <form id="claim-form"><label for="claim-role">役職</label>
+ <select id="claim-role">${types.map(r=>opt(r,roles[r][0],r===(own||me))).join('')}</select>
+ <div id="report"></div><button class="primary wide">COする</button>
+ ${own?btn('retract',roles[own][0]+'COを撤回','light wide'):''}</form>`);
+ reportInputs();
+}
+function reportInputs(){
+ const role=$('claim-role').value,min={seer:1,medium:2,hunter:2,magician:3}[role],s=game;
+ const result=['seer','medium'].includes(role),ability={seer:'divine',medium:'medium',hunter:'guard',magician:'revive'}[role];
+ const last=s.private.findLast(e=>e.ability===ability);
+ $('report').innerHTML=min<s.day?`<label for="reading">結果報告</label>
+ <select id="reading">${opt('','役職だけを宣言')+(result?opt('white','○ 人狼以外',last?.is_wolf===false)+opt('black','● 人狼',last?.is_wolf===true):opt('target','対象も報告',!!last))}</select>
+ <div id="read-fields"><label for="read-night">行動した夜</label><select id="read-night">${Array.from({length:s.day-min},(_,i)=>opt(min+i,(min+i)+'日目 夜',min+i===(last?.night??s.day-1))).join('')}</select>
+ <label for="read-target">対象</label><select id="read-target">${seatOpts(ids.filter(i=>i!==s.human),last?.target)}</select></div>`:'';
+ if($('reading'))$('read-fields').hidden=!$('reading').value;
+}
+function askForm(i=null){
+ const others=game.targets;
+ const pending=game.events.filter(e=>e.type==='speech'&&e.day===game.day&&e.dialogue?.to===game.human);
+ modal('質問・依頼',`<form id="request">
+ <label for="topic">話したいこと</label><select id="topic">
+ ${Object.entries({ask:'質問　誰を疑う？',why:'質問　理由を教えて',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
+ ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
+ fox:'狐を告発',pp:'PPを呼びかける',...(others.some(n=>game.claims[n])?{trust:'COした人を支持する'}:{})}).map(([k,v])=>opt(k,v)).join('')}</select>
+ <div id="addr"><label for="to">発言相手</label><select id="to">${seatOpts(others,i)}</select></div>
+ <div id="obj" hidden><label for="object">対象</label><select id="object"></select></div>
+ <button class="dark wide">発言する</button></form>
+ ${pending.length?'<h3>質問・依頼への返事</h3><p>回答する場合は「回答 」の後に理由を入力するか、「席3を疑う」のように発言します。</p><div class="line">'+['賛成','反対','回答拒否'].map(x=>btn('reply:'+x,x,'light')).join('')+'</div>':''}`);
+}
+function requestInputs(){
+ const topic=$('topic').value,to=Number($('to').value),solo=['nominate','fox','pp'].includes(topic);
+ $('addr').hidden=solo;
+ $('obj').hidden=['ask','why','trust'].includes(topic);
+ if(topic==='trust')$('to').innerHTML=seatOpts(game.targets.filter(i=>game.claims[i]),to);
+ else if($('to').options.length!==game.targets.length)$('to').innerHTML=seatOpts(game.targets,to);
+ const options=topic==='revive'?ids.filter(i=>!alive(i)):(solo?game.targets:game.alive.filter(i=>i!==to&&(topic!=="vote"||i!==game.human)));
+ $('object').innerHTML=seatOpts(options);
+}
+
+
+function whisperForm(){
+ const s=game,pack=ids.filter(i=>alive(i)&&s.roles[i]==='wolf');
+ const allowPlay=pack.length===2&&!s.private.some(e=>e.type==='whisper'&&e.play&&e.night===s.day);
+ modal('狼の密話',`<form id="whisper-form">
+  ${s.private.filter(e=>e.type==='whisper'&&e.night===s.day).map(e=>`<p>${describePrivate(e)}</p>`).join('')}
+  ${s.day===1?`<label for="fake">占い師の騙り担当</label><select id="fake">${opt('','指定しない')+seatOpts(pack)}</select>`:''}
+  ${allowPlay?`<label for="play">明日の作戦</label><select id="play"><option value="">指定しない</option><option value="distance">ライン切り</option><option value="feud">偽装対立</option></select>`:''}
+  <label for="whisper-text">仲間への発言</label><textarea id="whisper-text" rows="2" maxlength="160" placeholder="明日はどうする？"></textarea>
+  <button class="primary wide">相談を送る</button></form>`);
+}
+function info(i){
+ const s=game;
+ if(!s){
+  modal(names[i],`<div class="flex"><div class="large-face">${avatars(i)}</div><p>${people[i]}</p></div>
+  ${i?btn('pick:'+i,'このキャラで参加する','primary wide'):'<p>村長は初日犠牲者専用の席です。</p>'}`);
+  return;
+ }
+ const self=i===s.human,privateRole=s.roles[i];
+ const speeches=s.events.filter(e=>e.actor===i&&e.type==='speech');
+ modal(fullName(i),`<div class="flex"><div class="large-face">${avatars(i)}</div>
+ <div><b>${alive(i)?'生存':'退場'}　${self?'あなた':''}</b>
+ ${privateRole?'<p>役職　'+roles[privateRole][0]+'</p>':''}<p>CO　${s.claims[i]?roles[s.claims[i]][0]:'なし'}</p></div></div>
+ ${s.phase==='day'&&mayPlay()&&alive(i)&&!self?`<div class="line">${btn('contact:'+i,'質問・依頼','dark')}${s.own_vote==null?btn('early:'+i,'投票候補にする','light'):''}</div>`:''}
+ ${!s.human||s.outcome?btn('look:'+i,'この席の視点を見る','light wide'):''}
+ <h3>これまでの発言</h3>${speeches.map(e=>`<p class="secret">${e.day}日目　${label(e.text)}</p>`).join('')||'<p>まだ発言はありません。</p>'}`);
+}
+function startMatch(){
+ const seed=crypto.getRandomValues(new Uint32Array(1))[0];
+ send({type:'start',variant:lobby.variant,seed,human:lobby.human,requested:lobby.human?lobby.requested:null});
+}
+function back(){
+ clearTimeout(timer);auto=false;draft='';tab='log';game=null;render();
+}
+function download(){
+ const file=new Blob([JSON.stringify({...game,names},null,2)],{type:'application/json'});
+ const link=document.createElement('a');link.href=URL.createObjectURL(file);
+ link.download='momokuri-'+game.variant+'-'+Date.now()+'.json';link.click();
+ setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('[data-act]');
+ if(!button)return;
+ const [a,v]=button.dataset.act.split(':'),i=Number(v),dialog=$('modal');
+ if(a==='close'){dialog.close();return}
+ if(a==='full'){
+  (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>notify('全画面に切り替えられません。'));return;
+ }
+ if(a==='help'){help();return}
+ if(a==='guide'||a==='role'){guide(v||null);return}
+ if(a==='auto'){auto=!auto;showMatch();schedule();return}
+ if(a==='speed'){speed=({1:2,2:4,4:8,8:1})[speed];showMatch();schedule();return}
+ if(a==='tab'){tab=v;showMatch();return}
+ if(pending){notify('AIの処理が終わるまでお待ちください。');return}
+ dialog.close();
+ if(a==='seat'||a==='info'){
+  if(a==='seat'&&game?.need&&game.targets.includes(i)&&game.need!=='depart')openAction(i);
+  else info(i);return;
+ }
+ if(!game){
+  if(a==='variant'){lobby.variant=v;if(!roleTypes(v).includes(lobby.requested))lobby.requested=''}
+  if(a==='watch')lobby.human=null;
+  if(a==="join"&&!lobby.human)lobby.human=1;
+  if(a==='pick')lobby.human=i;
+  if(a==='character')return modal('キャラを選ぶ','<p>参加する席を選んでください。役職はキャラに関係なく決まります。</p><div class="picker">'+ids.slice(1).map(j=>btn('pick:'+j,avatars(j)+names[j],'person')).join('')+'</div>');
+  if(a==='start')return startMatch();
+  render();return;
+ }
+ stopAuto();
+ switch(a){
+  case 'again':case 'exit':back();break;
+  case 'leave':
+   if(game.outcome)back();
+   else modal('退村しますか？','<p>現在の対局を終了して村の設定に戻ります。</p>'+btn('exit','退村する','primary wide')+btn('close','対局を続ける','light wide'));break;
+  case 'look':send({type:'pov',seat:i});break;
+  case 'step':case 'end_day':send({type:a});break;
+  case 'action':openAction();break;
+  case 'vote':case 'early':openAction(a==='early'?i:null,true);break;
+  case 'skip':send({type:'night',target:null});break;
+  case 'claim':claimForm();break;
+  case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
+  case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
+  case 'reply':send({type:'speak',text:v});break;
+  case 'whisper':whisperForm();break;
+  case 'challenge':modal('発言を選ぶ',game.replies.map((m,j)=>btn('answer:'+j,label(m),'light wide')).join('')+
+    game.challenges.map((m,j)=>btn('cite:'+j,label(m),'light wide')).join(''));break;
+  case 'answer':case 'cite':send({type:a==='answer'?'rebut':'challenge',index:i});break;
+  case 'download':download();break;
+ }
+});
+// Pause before an IME starts composing text so the input is never replaced mid-composition.
+document.addEventListener('focusin',e=>{
+ if(e.target.id==='text'&&auto){
+   clearTimeout(timer);auto=false;
+   const toggle=document.querySelector('[data-act="auto"]');
+   if(toggle)toggle.innerHTML=icon('play')+'自動';
+ }
+});
+document.addEventListener('input',e=>{if(e.target.id==='text'){draft=e.target.value;if(auto)stopAuto()}});
+document.addEventListener('change',e=>{
+ const {id,value}=e.target;
+ if(id==='requested')lobby.requested=value;
+ if(id==='pov'){stopAuto();send({type:'pov',seat:value===''?null:Number(value)})}
+ if(id==='review-seat'){reviewSeat=Number(value);showMatch();$('scroll').scrollTop=0}
+ if(id==='claim-role')reportInputs();
+ if(id==='reading')$('read-fields').hidden=!value;
+ if(id==='topic'||id==='to')requestInputs();
+});
+document.addEventListener('submit',e=>{
+ e.preventDefault();
+ if(pending)return;
+ const id=e.target.id;
+ let action;
+ if(id==='say'){
+   let text=$('text').value.trim();if(!text)return;
+   names.forEach((n,i)=>{text=text.replaceAll(n,'席'+i)});
+   action={type:'speak',text};
+ }
+ if(id==='choose'){
+   const field=new FormData(e.target).get('target');
+   action={type:game.phase==='night'?'night':'vote',target:game.need==='depart'?game.human:Number(field)};
+ }
+ if(id==='claim-form'){
+   action={type:'claim',role:$('claim-role').value};
+   const result=$('reading')?.value;
+   if(result)Object.assign(action,{night:Number($('read-night').value),target:Number($('read-target').value),is_wolf:result==='target'?null:result==='black'});
+ }
+ if(id==='request'){
+   const to=Number($('to').value),topic=$('topic').value,target=$('object').value;
+   if(!$('obj').hidden&&!target){$('modal').close();notify('対象がいません。');return}
+   const p='席'+to+'、',q='席'+target;
+   action={type:'speak',text:({ask:p+'誰を疑う？',why:p+'理由を教えて',vote:p+q+'に投票して',divine:p+q+'を占って',guard:p+q+'を護衛して',revive:p+q+'を蘇生して',nominate:q+'を吊ろう',fox:q+'は狐',pp:'PP '+q,trust:'席'+to+'の発言を支持します。'})[topic]};
+   if(topic==='trust')action.trust=to;
+ }
+ if(id==='whisper-form'){
+   const play=$('play')?.value||null,fake_seer=Number($('fake')?.value)||null;
+   let text=$('whisper-text').value.trim();
+   if(fake_seer)text+=' 席'+fake_seer+'が占いを騙ろう。';
+   if(play)text+=play==='feud'?' お互いに疑うふりをしよう。':' 片方だけ相方を疑おう。';
+   if(!text){$('whisper-text').focus();$('whisper-text').placeholder='相談内容を入力してください';return}
+   action={type:'whisper',text,play,fake_seer};
+ }
+ if(action){$('modal').close();stopAuto();send(action)}
+});
+render();

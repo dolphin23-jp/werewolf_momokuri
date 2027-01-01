@@ -5,12 +5,12 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from random import Random
 
-from ._tactics import MIN_CREDIBILITY, FoxPlan, fox_plan
+from ._tactics import MIN_CREDIBILITY, FoxPlan
 from .claims import active_claims, black_reports
 from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View
-from .inference import infer
 from .night import resolve
 from .outcome import Preference, evaluate
+from .perspective import perspective
 from .roles import Role
 
 
@@ -38,6 +38,7 @@ class Signals:
     credible: frozenset[int] = frozenset()
     plan: FoxPlan | None = None
     credible_black: frozenset[int] = frozenset()
+    contenders: frozenset[int] = frozenset()
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
@@ -57,15 +58,13 @@ class Signals:
             if isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
                 votes[event.actor] = event.nomination
         reports = black_reports(view.events)
-        if not powers and not reports:
-            return cls(nominations=tuple(votes))
-        belief = infer(view)
-        trusted = frozenset(i for i, score in belief.credibility().items() if score >= MIN_CREDIBILITY)
+        board = perspective(view)
+        trusted = frozenset(i for i in claims if (board.trust[i] or 0) >= MIN_CREDIBILITY)
         # Weak or disproved stories still generate discussion. They no
         # longer attract automatic votes or a simulated hunter's protection.
         accused = frozenset(i for i, actors in reports.items() if actors & trusted)
-        plan = fox_plan(belief) if view.day >= 3 and view.variant != "B" else None
-        return cls(powers, frozenset(reports), tuple(votes), trusted, plan, accused)
+        contenders = frozenset(i for i in view.alive if board.pressure[i] >= 2)
+        return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused, contenders)
 
     @property
     def likely_targets(self) -> frozenset[int]:
@@ -159,6 +158,12 @@ class Forecast:
         accused = self.signals.credible_black & choices
         if accused and self.rng.random() < 0.55:
             return _pick(self.rng, accused)
+        # An exposed player may switch to a viable rival. Only the publicly
+        # estimated field matters here, never another player's pending ballot.
+        if self.day == self.start_day and voter in self.signals.contenders and not front:
+            rivals = self.signals.contenders & choices
+            if rivals and self.rng.random() < 0.55:
+                return _pick(self.rng, rivals)
         # Favour likely contenders without assuming the private votes are known.
         if front & choices and self.rng.random() < 0.65:
             return _pick(self.rng, front & choices)

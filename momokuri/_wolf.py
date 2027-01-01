@@ -7,6 +7,7 @@ from ._plan import Plan, Tactic
 from .claims import black_reports, records
 from .events import Ballot, Dawn, Phase, Speech, View, Whisper
 from .inference import infer
+from .perspective import perspective
 from .roles import Role
 
 
@@ -76,7 +77,10 @@ def safe_to_distance(view: View, *, fox_alive: float | None = None) -> bool:
         # Even one outsider can turn a staged exchange into a real bandwagon.
         if accusers or opponents:
             return False
-    return True
+    # A discredited claim or yesterday's broken promise can draw votes
+    # before the first explicit challenge. Do not count our own theatre.
+    observers = [r for r in perspective(view).observers if r.seat not in pair]
+    return all(sum(r.votes[i] for r in observers) < 1.6 for i in pair)
 
 
 def staged_votes(view: View, fox_alive: float) -> frozenset[int]:
@@ -208,7 +212,13 @@ def partner_plan(view: View, eligible: frozenset[int]) -> Plan | None:
     attackers = (accusers | fresh | (opponents if len(opponents) >= 2 else set())) & eligible
     if not attackers:
         return _distance(view, partner, today)
-    target = max(sorted(attackers), key=lambda i: (i in accusers, i in fresh))
+    board = perspective(view)
+    # Among critics prefer one the rest of the table might actually vote out.
+    def vulnerability(i):
+        others = board.pressure[i] - board.observer(view.seat).votes[i]
+        return i in accusers, others + 0.25 * (i in fresh) - (board.trust[i] or 0)
+
+    target = max(sorted(attackers), key=vulnerability)
     if target in accusers:
         opening = f"私が占った席{partner}は○だよ。" if cleared else f"席{partner}への●はまだ信じきれない。"
         line = opening + f"むしろ●を出した席{target}が騙りに見える。今日は席{target}を吊りたい。"

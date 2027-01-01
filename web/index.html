@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101937">
+<title>桃栗人狼 ｜ 10人の円卓</title>
+<style>@@style.css@@</style>
+</head>
+<body>
+<svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+ <symbol id="wolf" viewBox="0 0 100 100">
+  <path fill="currentColor" d="M10 9 37 25Q50 22 63 25L90 9 84 47 94 66 76 62 81 73 68 70 50 95 32 70 19 73 24 62 6 66 16 47Z"/>
+  <path fill="#15253c" d="M17 20 33 30 21 43ZM83 20 67 30 79 43ZM25 43 41 34 50 50 59 34 75 43 66 62 56 67 50 58 44 67 34 62ZM42 75 50 73 58 75 50 84Z"/>
+  <path fill="currentColor" d="M31 49 43 53 44 57 37 56ZM69 49 57 53 56 57 63 56ZM50 28 54 35 50 42 46 35Z"/>
+ </symbol>
+ <symbol id="crest" viewBox="0 0 180 120">
+  <g fill="none" stroke="currentColor"><circle cx="90" cy="60" r="53" opacity=".6" stroke-dasharray="2 4"/>
+   <path d="M90 7Q113 31 142 60Q112 88 90 113Q69 90 38 60Q67 32 90 7Z"/>
+   <path d="M78 14A48 48 0 0 0 78 106M102 14A48 48 0 0 1 102 106M6 60H38M142 60H174"/>
+  </g>
+  <g fill="currentColor"><path d="M23 52 26 58 34 60 26 62 23 68 20 62 13 60 20 58ZM157 52 160 58 167 60 160 62 157 68 154 62 146 60 154 58ZM90 0 94 7 90 14 86 7ZM90 106 94 113 90 120 86 113Z"/></g>
+  <use href="#wolf" x="57" y="27" width="66" height="66"/>
+ </symbol>
+</svg>
+<div class="sky"></div>
+<div class="layout">
+ <header><div class="logo"><svg viewBox="0 0 100 100"><use href="#wolf"/></svg><h1>桃栗人狼</h1></div>
+  <nav id="nav" aria-label="メニュー"></nav>
+ </header>
+ <main>
+  <section class="council" aria-label="村の円卓">
+    <div id="board">
+     <div id="wood"><div class="felt"></div></div>
+     <div id="center"></div>
+     <div id="seats"></div>
+    </div>
+    <div id="under"></div>
+  </section>
+  <section id="panel" class="paper" aria-label="対局操作"></section>
+ </main>
+</div>
+<dialog id="modal" class="paper" aria-labelledby="modal-title"></dialog>
+<div id="notice" role="status" hidden></div>
+<noscript>このゲームを遊ぶには JavaScript を有効にしてください。</noscript>
+<script type="text/plain" id="worker-code">@@worker.js@@</script>
+<script type="application/json" id="engine-data">@@bundle@@</script>
+<script type="text/plain" id="licenses">@@licenses@@</script>
+<script>@@app.js@@</script>
+</body>
+</html>

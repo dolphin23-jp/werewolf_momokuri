@@ -16,6 +16,7 @@ from .inference import Belief, Evidence, ExecutionRisk, infer
 from .intents import IntentRead
 from .lines import LineRead
 from .outcome import Preference
+from .perspective import Perspective, perspective
 from .roles import Role
 
 
@@ -42,6 +43,16 @@ class Option:
 
 
 @dataclass(frozen=True)
+class Adjustment:
+    """A private change to the tactical tie-breaker, not to win probabilities."""
+
+    target: int | None
+    code: str
+    delta: float
+    reason: str
+
+
+@dataclass(frozen=True)
 class Decision:
     kind: Move
     ranking: tuple[Option, ...]
@@ -53,6 +64,8 @@ class Decision:
     plan: FoxPlan | None = None
     intents: tuple[IntentRead, ...] = ()
     lines: tuple[LineRead, ...] = ()
+    perspective: Perspective | None = None
+    adjustments: tuple[Adjustment, ...] = ()
 
     @property
     def target(self) -> int | None:
@@ -83,12 +96,27 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
 def _priorities(
     view: View, role: Role, belief: Belief, kind: Move, targets: list[int | None],
     risks: dict[int, ExecutionRisk], plan: FoxPlan | None, trust: dict[int, float],
-    declared: int | None = None,
-) -> dict[int | None, float]:
+    board: Perspective, declared: int | None = None,
+) -> tuple[dict[int | None, float], tuple[Adjustment, ...]]:
     """Tactical preferences for statistically close moves, from this seat alone."""
     fox_alive = belief.living_counts(Role.FOX).get(1, 0)
     partner = accused_partner(view) if kind is Move.VOTE else None
     urgency = sum(risk.last_wolf for risk in risks.values())
+    pack = {i for i, r in view.known_roles if r is Role.WOLF and i in view.alive}
+    # Do not treat a player's own public proposal as a second vote.
+    own = board.observer(view.seat)
+    backing = {i: board.pressure[i] - own.votes[i] for i in view.alive}
+    # In particular, a staged argument is not evidence of a hostile outsider.
+    protected = pack | {view.seat}
+    danger = max(sum(row.votes[i] for row in board.observers if row.seat not in protected)
+                 for i in protected)
+    guards = (1 - belief.living_counts(Role.HUNTER).get(0, 0)
+              if kind is Move.ATTACK and view.day > 1 else 0)
+    helpers = (Role.WOLF, Role.SPY, Role.MADMAN)
+    if role is Role.MADMAN:
+        for i in view.alive:
+            danger = max(danger, backing[i] * belief.probability({i: Role.WOLF}))
+    adjustments = []
     opening = kind is Move.VOTE and view.round == 1
     whites = set()
     if opening:
@@ -99,6 +127,11 @@ def _priorities(
         if target is None:
             result[target] = 0.0
             continue
+        def adjust(code, delta, reason):
+            if abs(delta) >= 0.025:
+                adjustments.append(Adjustment(target, code, round(delta, 4), reason))
+
+        start = len(adjustments)
         p = belief.distribution(target)
         wolf, fox = p[Role.WOLF], p[Role.FOX]
         helper = p[Role.MADMAN] + p[Role.SPY]
@@ -110,6 +143,20 @@ def _priorities(
                 value = fox
         elif kind is Move.ATTACK:
             value = power - helper - fox + 0.5 * trust.get(target, 0)
+            if view.day > 1:
+                observer = board.observer(target)
+                threat = sum(observer.votes[i] for i in pack)
+                excess = threat - len(pack) / (len(view.alive) - 1)
+                if excess > 0:
+                    adjust("threat", 0.75 * excess * (1 - helper),
+                           f"席{target}が生存狼に投票する見込みは{threat:.0%}。先に襲う候補。")
+                pressure = board.pressure[target]
+                if pressure > 1:
+                    adjust("exposed", -0.3 * min(2, pressure - 1),
+                           f"席{target}には約{pressure:.1f}票が集まりそう。昼の処刑候補として残す。")
+                if board.trust[target] and guards:
+                    adjust("guard", -0.32 * board.trust[target] * max(0, guards - p[Role.HUNTER]),
+                           f"席{target}の申告は村から信用され、護衛が付きやすい。")
         elif kind is Move.GUARD:
             value = power - wolf - fox - helper + 0.5 * trust.get(target, 0)
         elif kind is Move.REVIVE:
@@ -117,12 +164,32 @@ def _priorities(
             value = rate * (1 + power - 2 * (wolf + fox + helper))
         elif kind is Move.DEPART:
             value = 1 - 2 * fox_alive
-        elif role in (Role.WOLF, Role.SPY, Role.MADMAN):
+            if len(view.alive) <= 2 * len(pack) + 3:
+                adjust("departure", 0.5 - fox_alive,
+                       f"狼と人間が同数に近い。狐の生存見込みは{fox_alive:.0%}。")
+        elif role in helpers:
             value = fox - wolf + 0.25 * power - risks[target].fox_win
             if target == partner or (role is Role.WOLF and target == declared
                                      and dict(view.known_roles).get(target) is Role.WOLF):
                 value += 2.0  # Follow the public sacrifice when the outcomes are close.
-        elif role in (Role.BAT, Role.FOX):
+            if target not in pack and wolf < 0.4 and risks[target].fox_win < 0.3:
+                if danger >= 1.6 and backing[target] >= 0.8:
+                    adjust("countervote", 0.42 * min(1.5, backing[target]) * (1 - wolf),
+                           f"処刑を避けるため、既に約{backing[target]:.1f}票を見込める席{target}に合わせる。")
+                if len(view.alive) == 2 * len(pack) + 1 and role is Role.WOLF:
+                    adjust("parity", 1 - fox_alive, f"席{target}を処刑できれば狼と人間が同数になる。")
+        elif role is Role.FOX:
+            finish = risks[target].fox_win
+            value = wolf * 0.35
+            adjust("fox_finish", 1.75 * finish,
+                   f"席{target}を処刑すると、最後の狼の死亡か狼と人間の同数で即勝利する見込みは{finish:.0%}。")
+            if danger > 1.25 and backing[target] >= 0.8:
+                adjust("escape", 0.3 * min(1.5, backing[target]),
+                       f"自分に約{danger:.1f}票が集まりそう。対抗候補の席{target}へ票を寄せる。")
+            if target in trust:
+                adjust("seer", 0.6 * trust[target] * p[Role.SEER],
+                       f"席{target}が真占いなら、今夜の呪殺を避けたい。")
+        elif role is Role.BAT:
             value = wolf
         elif role is Role.SLAVE and p[Role.NOBLE] and len(view.alive) > 3:
             value = 2.0
@@ -137,8 +204,8 @@ def _priorities(
                 value -= 0.2
             elif target == declared:
                 value += 0.2
-        result[target] = value
-    return result
+        result[target] = value + sum(item.delta for item in adjustments[start:])
+    return result, tuple(adjustments)
 
 
 def _close(
@@ -258,7 +325,9 @@ def decide(
         target = signals.nominations[view.seat]
         if target != avoid and target in targets and (role is Role.FOX or risks[target].fox_win < 0.30):
             declared = target
-    priority = _priorities(view, role, belief, kind, targets, risks, plan, power_trust, declared)
+    board = perspective(view)
+    priority, adjustments = _priorities(
+        view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -287,4 +356,5 @@ def decide(
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
-                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents, belief.lines)
+                    tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
+                    belief.lines, board, adjustments)
