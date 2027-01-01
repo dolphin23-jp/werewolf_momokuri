@@ -44,9 +44,9 @@ AIは自分の提案、実際の投票、何回目の投票か、判断理由、
 
 ```sh
 python3 -m examples.playtest old --phase15 --jobs 4
-python3 -m examples.playtest current --jobs 4
+python3 -m examples.playtest current --phase21 --jobs 4
 python3 -m examples.quality current --baseline old
-python3 -m examples.playtest fresh --seed 3101 --jobs 4
+python3 -m examples.playtest fresh --phase21 --seed 3101 --jobs 4
 python3 -m examples.quality fresh --seed 3101
 ```
 
