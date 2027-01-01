@@ -12,8 +12,12 @@ from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import audited, advanced, integrated
+from .version import coordinated, audited, advanced, integrated
 from .ballot import declarations, firm
+from ._council import Council, council
+from .discovery import TOWN
+from .positions import ledger
+from .events import DialogueKind as K
 
 
 def _pick(rng: Random, seats: set[int] | frozenset[int]) -> int:
@@ -44,16 +48,28 @@ class Signals:
     seers: frozenset[int] = frozenset()
     promises: frozenset[int] = frozenset()
     tentative: frozenset[int] = frozenset()
+    joint: Council | None = None
+    orders: tuple[tuple[int, Role, int], ...] = ()
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        return cls._public(public, integrated.get(), audited.get())
+        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get()))
+        if not coordinated.get():
+            return base
+        # council() has its own cache keyed by policy, research mode and local history.
+        joint = council(public)
+        book = ledger(public.events, public.day)
+        orders = tuple((actor, role, target)
+                       for kind, role in ((K.GUARD, Role.HUNTER), (K.DIVINE, Role.SEER),
+                                          (K.REVIVE, Role.MAGICIAN))
+                       for actor, target in book.orders(kind, public.alive).items())
+        return replace(base, joint=joint, orders=orders) if joint or orders else base
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View, social: bool, revised: bool) -> "Signals":
+    def _public(cls, view: View, social: bool, revision: tuple[bool, bool]) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
@@ -98,6 +114,9 @@ class Forecast:
         self.new_black = set()
         self.last_guard = {}
         self.start_day = view.day
+        self.participant = view.participant
+        self.initial_phase = view.phase
+        self.executed = None
         self.rng = Random(seed)
         self.roles = roles
         self.variant = view.variant
@@ -199,7 +218,7 @@ class Forecast:
     def ballot(self, round_no: int, choice: int | None) -> Preference | None:
         """Predict all voters, including possible changes of vote after a tie."""
         wolves = {i for i in self.alive if self.roles[i] is Role.WOLF}
-        for _ in range(round_no, 5):
+        for current_round in range(round_no, 5):
             front = set()
             if self.previous:
                 tally = Counter(self.previous.values())
@@ -209,8 +228,17 @@ class Forecast:
                 front = {i for i in self.alive if self.pressure[i] >= 2}
             votes = {}
             for voter in sorted(self.alive):
+                # Use only the sampled voter's own role and the public agreement.
+                # A human participant is not controlled by the automated policy.
+                joint = self.signals.joint
+                agreed = None
+                if (joint and self.day == self.start_day and voter != self.participant
+                        and self.roles[voter] in TOWN):
+                    agreed = joint.ballot_target(voter, self.alive, current_round)
                 if choice is not None and voter == self.seat:
                     votes[voter] = choice
+                elif agreed is not None:
+                    votes[voter] = agreed
                 elif (voter in self.previous and self.previous[voter] in front
                       and ((round_no == 4 and voter in self.steady) or self.rng.random() < 0.60)):
                     votes[voter] = self.previous[voter]
@@ -219,7 +247,8 @@ class Forecast:
             self.pressure = Counter(votes.values())
             top = self.pressure.most_common(2)
             if len(top) == 1 or top[0][1] > top[1][1]:
-                self.alive -= {top[0][0]}
+                self.executed = top[0][0]
+                self.alive -= {self.executed}
                 self.previous = {}
                 return None
             self.previous = votes
@@ -254,6 +283,27 @@ class Forecast:
         depart, revive = False, None
         for seat in sorted(self.alive):
             role = self.roles[seat]
+            if (seat not in (actor, self.participant) and self.day == self.start_day
+                    and self.day >= 2 and role in (Role.HUNTER, Role.SEER, Role.MAGICIAN)):
+                joint = self.signals.joint
+                allowed = None
+                if joint and (self.initial_phase is Phase.NIGHT or self.executed == joint.target):
+                    allowed = joint.night_targets(role, seat, self.alive - {seat})
+                if not allowed:
+                    for who, ability_role, target in self.signals.orders:
+                        if (who == seat and ability_role is role and seat != target
+                                and (target in self.alive) != (role is Role.MAGICIAN)):
+                            allowed = {target}
+                            break
+                if allowed:
+                    t = next(iter(allowed)) if len(allowed) == 1 else _pick(rng, allowed)
+                    if role is Role.HUNTER:
+                        guards[seat] = t
+                    elif role is Role.SEER:
+                        divinations[seat] = t
+                    else:
+                        revive = t
+                    continue
             if role is Role.SEER:
                 others = self.alive - {seat}
                 unexamined = others - self.readings[seat].keys()

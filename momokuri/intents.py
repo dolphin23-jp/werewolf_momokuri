@@ -6,7 +6,8 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from .claims import records
-from .events import Ballot, Dawn, Phase, Speech, View
+from .version import coordinated
+from .events import DialogueKind as K, Ballot, Dawn, Phase, Speech, View
 from .rebuttal import unbroken
 from .roles import Role
 
@@ -103,7 +104,7 @@ def _cue(variant, speech, number, ledger, proposals, votes, alive):
 
 
 @lru_cache(maxsize=128)
-def _cues(variant, events):
+def _cues(variant, events, coordinated_play):
     """Freeze the public context at each proposal, independently of who is listening."""
     alive, votes, today = set(range(10)), {}, {}
     number = 0
@@ -121,6 +122,12 @@ def _cues(variant, events):
                 alive.discard(event.executed)
         elif isinstance(event, Speech):
             number += 1
+            if coordinated_play and event.dialogue:
+                if event.dialogue.kind is K.WITHDRAW:
+                    today.pop(event.actor, None)
+                    proposals.pop((event.day, event.actor), None)
+                if event.dialogue.kind is K.VOTE:
+                    continue
             if event.nomination is None:
                 continue
             key = event.day, event.actor
@@ -145,7 +152,7 @@ def read_intents(view: View, prior: "Belief"):
     if view.phase is Phase.ENDED or not any(isinstance(e, Speech) and e.nomination is not None
                                             for e in view.events):
         return [], ()
-    cues = _cues(view.variant, view.events)
+    cues = _cues(view.variant, view.events, coordinated.get())
     if not cues:
         return [], ()
     idx = prior._index

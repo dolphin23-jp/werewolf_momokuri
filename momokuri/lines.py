@@ -7,7 +7,8 @@ from functools import lru_cache
 from typing import TYPE_CHECKING
 
 from .claims import black_reports
-from .events import Ballot, Phase, Speech, View
+from .version import coordinated
+from .events import DialogueKind as K, Ballot, Phase, Speech, View
 from .intents import IntentKind, IntentRead, _cues
 from .roles import Role
 
@@ -46,7 +47,7 @@ def _pair(a, b):
 
 
 @lru_cache(maxsize=128)
-def _patterns(variant, events) -> tuple[LineRead, ...]:
+def _patterns(variant, events, coordinated_play) -> tuple[LineRead, ...]:
     """No seat knowledge here. Count days, not the number of runoff rounds."""
     first, executed, voted = {}, {}, defaultdict(set)
     for e in events:
@@ -62,13 +63,18 @@ def _patterns(variant, events) -> tuple[LineRead, ...]:
         return ()
 
     # Cues freeze who was attacking whom when each proposal was made.
-    cues = _cues(variant, events)
+    cues = _cues(variant, events, coordinated_play)
     proposals = {}
     ordinals = Counter()
     for n, e in enumerate(events):
         if not isinstance(e, Speech):
             continue
         ordinals[e.day] += 1
+        if coordinated_play and e.dialogue:
+            if e.dialogue.kind is K.WITHDRAW:
+                proposals.pop((e.day, e.actor), None)
+            if e.dialogue.kind is K.VOTE:
+                continue
         if e.nomination is not None:
             key = e.day, e.actor
             if key not in proposals or proposals[key][0].nomination != e.nomination:
@@ -160,7 +166,7 @@ def read_lines(view: View, prior: "Belief", intents: tuple[IntentRead, ...]):
             credited[pair] = max(credited[pair], read.points)
 
     best = {}
-    for read in _patterns(view.variant, view.events):
+    for read in _patterns(view.variant, view.events, coordinated.get()):
         pair = read.pair
         if view.seat in pair or view.seat in read.sources:
             continue

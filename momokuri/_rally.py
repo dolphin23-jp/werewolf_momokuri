@@ -3,9 +3,11 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ._plan import Plan, Tactic
+from .version import coordinated
 from .ballot import declarations, firm
 from .claims import records
 from .events import Ballot, Dawn, DialogueKind, Phase, Speech, View
+from .positions import targets_by_actor
 from .roles import Role
 from .version import audited
 
@@ -77,8 +79,7 @@ def rally(view: View) -> Rally | None:
     if not options:
         return None
     # Only completed ballots can change the credibility of a public promise.
-    prior = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
-             and e.day == view.day - 1 and e.nomination is not None}
+    prior = targets_by_actor(view.events, view.day - 1)
     cast = next((dict(e.votes) for e in view.events if isinstance(e, Ballot)
                  and e.day == view.day - 1), {})
 
@@ -104,12 +105,18 @@ def accepted_request(view: View, target: int) -> bool:
         return False
     calls = declarations(view)
     request, answer = calls.get(partner), calls.get(view.seat)
+    today = [e for e in view.events if isinstance(e, Speech) and e.day == view.day]
+    if coordinated.get():
+        # A request is not the partner's own pledge. Match the actual addressed message.
+        request = next((e for e in reversed(today) if e.actor == partner and e.dialogue
+                        and e.dialogue.kind is DialogueKind.VOTE and e.dialogue.to == view.seat), None)
+        if partner in calls and calls[partner].nomination != target:
+            return False
     if not (request and request.dialogue and request.dialogue.kind is DialogueKind.VOTE
             and request.dialogue.to == view.seat and answer and answer.dialogue
             and answer.dialogue.kind is DialogueKind.AGREE and answer.dialogue.to == partner
             and request.nomination == answer.nomination == target):
         return False
-    today = [e for e in view.events if isinstance(e, Speech) and e.day == view.day]
     if today[answer.dialogue.reply_to - 1] is not request:
         return False
     reports = records(view.events).get(view.seat, ())

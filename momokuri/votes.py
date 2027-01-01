@@ -9,8 +9,8 @@ from ._rosters import RosterIndex
 from .claims import records
 from .events import Ballot, ReasonKind, Speech, VoteReason
 from .roles import Role
-from .positions import indirect
-from .version import audited
+from .positions import indirect, positions
+from .version import coordinated, audited
 
 
 def _leaders(tally: Counter) -> set[int]:
@@ -42,13 +42,20 @@ def _history(events: Iterable[object], use_claims: bool) -> tuple[Speech | Ballo
     # Only the prefix through the latest reveal matters. New statements
     # cannot be used to reinterpret the words preceding a past ballot.
     history = []
+    if coordinated.get():
+        events = tuple(events)
+        active = set()
+        for index, event in enumerate(events):
+            if isinstance(event, Ballot) and event.round == 1:
+                active.update(positions(events[:index], event.day).values())
     end = 0
     for event in events:
         if isinstance(event, Ballot):
             history.append(event)
             end = len(history)
         elif isinstance(event, Speech) and (
-            (event.nomination is not None and not (audited.get() and indirect(event)))
+            (event.nomination is not None and not (audited.get() and indirect(event))
+             and (not coordinated.get() or event in active))
             or (use_claims and event.claim is not None)
         ):
             history.append(event)

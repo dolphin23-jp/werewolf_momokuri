@@ -6,7 +6,7 @@ from unicodedata import normalize
 from ._exchange import POWERS, latest_proposal, latest_reply, pending
 from .events import Dialogue, DialogueKind as K, View
 from .rebuttal import speeches
-from .version import audited, legacy, modern
+from .version import coordinated, audited, legacy, modern
 
 _SEAT = r"(?:席|@)?([0-9])(?:番)?(?:さん|くん|ちゃん)?"
 _ADDRESS = _SEAT + r"(?:[、,:]|(?![0-9]))"
@@ -46,6 +46,9 @@ def _request(line, question):
 
 
 def _statement(view, line, number):
+    if coordinated.get() and number is None and re.fullmatch(
+            _PREFACE + r"投票宣言を撤回(?:する|します)?", line):
+        return Dialogue(K.WITHDRAW)
     if line in _RESPONSES:
         return latest_reply(view, _RESPONSES[line], number=number)
     if m := re.fullmatch(r"(?:反対|反対です|それなら|代わりに)[、,。:]?" + _SEAT + _VOTE, line):

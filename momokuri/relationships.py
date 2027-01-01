@@ -6,7 +6,7 @@ from .claims import records
 from .events import Ballot, DialogueKind as K, Phase, Speech, View
 from .positions import pledge, positions
 from .roles import Role
-from .version import audited
+from .version import coordinated, audited
 
 
 @dataclass(frozen=True)
@@ -54,8 +54,9 @@ def _score(values):
 
 
 @lru_cache(maxsize=48)
-def _history(events, revised):
+def _history(events, revision):
     """Public history only. One sample per day, speaker and signal."""
+    revised = revision[0]
     samples = {}
     calls = {}
     today = []
@@ -150,7 +151,7 @@ def understand(view: View):
 def _understand(view, belief, board):
     """Reuse the exact two estimates already computed for this decision."""
     me = view.seat
-    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))), audited.get())
+    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))), (audited.get(), coordinated.get()))
     calls = positions(view.events, view.day)
     checks = _checks(view, belief)
     trust = belief.credibility()

@@ -202,7 +202,7 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
  const reply=e.dialogue?.reply_to||e.rebuttal?.reply_to;
  const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
@@ -335,10 +335,38 @@ function socialReview(d){
   </details>`;
  }).join('')}</details>`;
 }
+function commitments(book,day,review=false){
+ const speech=game.events.filter(e=>e.type==='speech'&&e.day===day);
+ const ballot=review&&game.events.find(e=>e.type==='ballot'&&e.day===day&&e.round===1);
+ const night=review&&game.review.reports.find(r=>r.night===day);
+ function line(actor,kind,target,n){
+  let actual;
+  if(review){
+   if(kind==='vote')actual=ballot&&ballot.votes.find(([i])=>i===actor)?.[1];
+   else if(night){
+    if(kind==='revive')actual=game.roles[actor]==='magician'?night.revival_target:null;
+    else actual=(kind==='guard'?night.guards:night.divinations).find(([i])=>i===actor)?.[1];
+   }
+  }
+  const result=!review?'':actual==null||actual===false?' ／ 実行記録なし':
+    actual===target?' ／ 一致':' ／ 実際は'+names[actual];
+  return '<p>#'+n+' '+names[actor]+'　'+(kind==='vote'?'初票':actions[kind])+' → '+names[target]+result+'</p>';
+ }
+ const rows=book.votes.map(([i,t,n])=>line(i,'vote',t,n)).concat(book.powers.map(([i,k,t,n])=>line(i,k,t,n)));
+ const changes=book.changes.map(([a,b])=>'<p>'+names[speech[a-1].actor]+'　#'+a+' '+label(speech[a-1].text)+' → #'+b+' '+label(speech[b-1].text)+'</p>');
+ return (rows.join('')||'<p>有効な宣言・約束はありません。</p>')+
+  (changes.length?'<details><summary>変更・撤回の履歴</summary>'+changes.join('')+'</details>':'');
+}
+function showCommitments(){
+ const book=game.commitments;
+ modal('今日の宣言と約束','<p>本人の投票宣言と、引き受けた夜の依頼を表示します。投票先の変更は再宣言で伝えられます。投票済みの票は変わりません。</p>'+
+  commitments(book,game.day)+(book.votes.some(([i])=>i===game.human)?btn('reply:投票宣言を撤回します','投票宣言を撤回','light wide'):''));
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
+ ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
  ${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
@@ -430,7 +458,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -441,7 +469,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',fox:journal?.format==='momokuri-41.1'?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;
@@ -550,7 +578,7 @@ function responses(){
 }
 function askForm(i=null){
  const others=game.targets;
- modal('質問・依頼',responses()+`<form id="request">
+ modal('質問・依頼',(game.commitments?btn('pledges','今日の宣言と約束','light wide'):'')+responses()+`<form id="request">
  <label for="topic">話したいこと</label><select id="topic">
  ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',...(game.day>=3&&journal.format!=='momokuri-11.1'?{ballot:'質問　昨日の投票理由は？'}:{}),suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
  ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
@@ -683,6 +711,7 @@ document.addEventListener('click',event=>{
   case 'claim':claimForm();break;
   case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
   case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
+  case 'pledges':showCommitments();break;
   case 'reply':send({type:'speak',text:v});break;
   case 'write':draft='#'+v+' 回答 ';$('text').value=draft;$('text').focus();break;
   case 'whisper':whisperForm();break;

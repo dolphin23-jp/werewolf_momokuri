@@ -17,3 +17,6 @@ research = ContextVar("phase38", default=False)
 audited = ContextVar("phase41", default=True)
 
 integrated = ContextVar("phase40", default=True)
+
+# One release for the public commitment ledger and shared rollout actions.
+coordinated = ContextVar("phase43", default=True)

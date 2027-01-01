@@ -16,7 +16,8 @@ from .game import Game
 from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
-from .version import integrated, research
+from .positions import ledger
+from .version import coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -65,6 +66,7 @@ class Session:
         self._policy = policy.get()
         self._trends = trends.get()
         self._lines = []
+        self._coordinated = coordinated.get()
         self._research = research.get()
         self._snapshot = self._study = None
         self._prepare_night()
@@ -117,6 +119,13 @@ class Session:
             "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
         }
 
+        if self._coordinated:
+            state["commitments"] = ledger(view.events, view.day).summary()
+            if review is not None:
+                review["commitments"] = [
+                    dict(day=day, **ledger(view.events, day).summary())
+                    for day in sorted({e.day for e in view.events if isinstance(e, Speech)})
+                ]
         if self._opening and self._trends and review is not None:
             report = describe_trends(self._trends)
             report["sample"] = observe(state)

@@ -14,10 +14,10 @@ from .events import (
 )
 from .inference import Belief, Contradiction, infer
 from .intents import IntentKind, describe_intent
-from .memory import preface, recall
+from .memory import preface, recall, statements
 from .rebuttal import can_endorse, speeches
 from .roles import Role
-from .version import advanced, integrated, modern
+from .version import coordinated, advanced, integrated, modern
 from ._rally import accepted_request, rally
 from ._counterplay import counter_cover
 from ._council import active, council
@@ -186,6 +186,8 @@ def propose_claim(view: View, *, seed: int = 0) -> Claim | None:
     pressure = {c.target for claims in ledger.values() for c in claims if c.is_wolf}
     nominations = {(e.actor, e.nomination) for e in view.events
                    if isinstance(e, Speech) and e.day == view.day and e.nomination is not None}
+    if coordinated.get():
+        nominations = {(i, e.nomination) for i, e in declarations(view).items()}
     pressure.update(i for i, n in Counter(i for _, i in nominations).items() if n >= 2)
 
     if seat == 0 and active(view):
@@ -437,8 +439,7 @@ def propose_plan(view: View) -> Plan | None:
                     and infer(view).execution_risks()[counter.target].fox_win < .30):
                 return counter.statement(view, nominations[view.seat])
         return None
-    previous = next((e.nomination for e in reversed(view.events) if isinstance(e, Speech)
-                     and e.actor == view.seat and e.nomination is not None), None)
+    previous = next((e.nomination for e in reversed(statements(view)) if e.nomination is not None), None)
     if joint := council(view):
         role = dict(view.known_roles)[view.seat]
         pack = {i for i, card in view.known_roles if card is Role.WOLF}

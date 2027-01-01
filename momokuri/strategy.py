@@ -17,6 +17,7 @@ from .intents import IntentRead
 from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
+from .positions import targets_by_actor
 from .roles import Role
 from .version import advanced, integrated, legacy, modern
 from .relationships import Reading, _understand, recommendations
@@ -108,8 +109,7 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
 
 def _personal_vote(view, role, belief, others):
     """Exploit an open invitation to coordinate without access to submitted votes."""
-    calls = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
-             and e.day == view.day and e.nomination is not None}
+    calls = targets_by_actor(view.events, view.day)
     if not calls:
         return frozenset()
     if role is Role.SLAVE:
@@ -528,14 +528,8 @@ def decide(
             protocol = frozenset({joint.target})
             plan = None
             certain = frozenset()
-        elif kind is Move.GUARD and (guard := dict(joint.guards).get(view.seat)) in targets:
-            protocol = frozenset({guard})
-        elif kind is Move.DIVINE and view.seat in dict(joint.inspections):
-            protocol = frozenset({dict(joint.inspections)[view.seat]})
-        elif kind is Move.DIVINE and joint.scan and joint.scan[0] == view.seat:
-            protocol = frozenset({joint.scan[1]})
-        elif kind is Move.DIVINE and 0 in targets and joint.testers:
-            protocol = frozenset({0}) if view.seat in joint.testers else frozenset(targets) - {0}
+        elif kind in (Move.DIVINE, Move.GUARD):
+            protocol = joint.night_targets(role, view.seat, targets)
         if protocol:
             focus = protocol
     agreement = None

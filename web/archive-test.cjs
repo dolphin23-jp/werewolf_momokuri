@@ -94,6 +94,13 @@ async function run(browser) {
   await page.selectOption('#object','3');
   const suspicion=await submit('request');
   assert.equal(suspicion.events.at(-1).dialogue.kind,'suspect');
+  await page.fill('#text','席3に投票したい');
+  const promised=await submit('say');
+  assert.ok(promised.commitments.votes.some(([i,t])=>i===promised.human&&t===3));
+  await click('ask');
+  await click('pledges');
+  await advance('reply:投票宣言を撤回します');
+  assert.ok(!(await read()).commitments.votes.some(([i])=>i===promised.human));
   await shot('conversation');
   await click('seat:3');await click('early:3');
   await submit('choose');
@@ -123,6 +130,10 @@ async function run(browser) {
   await open(save);
   assert.deepEqual(await settled(),checkpoint);
   const result=await play();
+  await click('tab:thoughts');
+  await page.getByText('宣言と実行を照合',{exact:true}).click();
+  assert.ok(await page.getByText('変更・撤回の履歴',{exact:true}).first().isVisible());
+  await click('tab:result');
   const endFile=await download('download');
   assert.equal(endFile.record.position[1],'ended');
   assert.ok(endFile.review.decisions.length);

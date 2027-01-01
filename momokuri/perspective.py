@@ -10,7 +10,7 @@ from .events import Ballot, Phase, Speech, View
 from .inference import infer
 from .roles import Role
 from .positions import pledge, positions
-from .version import audited, integrated
+from .version import coordinated, audited, integrated
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ def perspective(view: View) -> Perspective:
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
     return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
-                             requested_silence=False, minutes=0), integrated.get(), audited.get())
+                             requested_silence=False, minutes=0), integrated.get(), (audited.get(), coordinated.get()))
 
 
 def _tilt(probability, factor):
@@ -68,7 +68,7 @@ def _tilt(probability, factor):
 
 
 @lru_cache(maxsize=48)
-def _estimate(view: View, social: bool, revised: bool) -> Perspective:
+def _estimate(view: View, social: bool, revision: tuple[bool, bool]) -> Perspective:
     # One public inference for the entire board. Do not cache its roster masks.
     belief = infer(view)
     living = sorted(view.alive)

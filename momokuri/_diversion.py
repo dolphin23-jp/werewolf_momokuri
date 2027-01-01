@@ -9,6 +9,7 @@ from .claims import records
 from .events import Phase, Speech, View
 from .inference import Belief
 from .perspective import perspective
+from .positions import targets_by_actor
 from .roles import Role
 from .votes import describe
 
@@ -21,7 +22,7 @@ def diversion(view: View, belief: Belief, eligible: frozenset[int]) -> Plan | No
             or role not in (Role.MADMAN, Role.SPY, Role.FOX)):
         return None
     today = [e for e in view.events if isinstance(e, Speech) and e.day == view.day]
-    nominations = {e.actor: e.nomination for e in today if e.nomination is not None}
+    nominations = targets_by_actor(today, view.day)
     if seat in nominations:
         return None
 

@@ -8,8 +8,8 @@ from .claims import records
 from ._council import address
 from .roles import Role
 from .game import Game
-from ._hunt import joint_attack
-from .version import advanced
+from ._hunt import joint_attack, shared_attack
+from .version import advanced, coordinated
 from .rebuttal import propose_rebuttal
 from .strategy import Decision, Move, decide
 from .talk import propose_claim, propose_plan, reaction
@@ -115,7 +115,8 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
         game.whisper(leader, plan + message, fake_seer=bluffer, play=play)
         return first
 
-    joint = joint_attack(attacks, seed, game.day) if advanced.get() and len(attacks) == 2 else None
+    pair = advanced.get() and len(attacks) == 2
+    joint = joint_attack(attacks, seed, game.day) if pair and not coordinated.get() else None
     shortlists = {}
     for actor, proposal in attacks.items():
         picks = [option.target for option in proposal.ranking[:2]]
@@ -125,6 +126,8 @@ def _attack(game: Game, attacks: dict[int, Decision], seed: int, talk: bool) -> 
         if advanced.get():
             reasons = [a.reason for a in proposal.adjustments if a.target == picks[0] and a.code in ("hunt", "counter_raid")]
             line += "".join(reasons)
+            if pair and coordinated.get() and len(shortlists) == 2:
+                joint = shared_attack(shortlists, seed, game.day)
             if actor != leader and joint is not None:
                 line += f" 2人の候補を比べて席{joint}に決めよう。"
         if actor == leader:

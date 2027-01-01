@@ -10,7 +10,8 @@ from ._exchange import (
 from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
-from .version import audited, advanced, integrated, legacy, modern
+from .positions import ledger, positions
+from .version import coordinated, audited, advanced, integrated, legacy, modern
 from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
@@ -88,6 +89,11 @@ def _render(view, msg):
         raise ValueError("席番号は0から9で指定してください。")
     if to is not None and (to == actor or to not in view.alive):
         raise ValueError("相手はほかの生存者を選んでください。")
+    if kind is K.WITHDRAW:
+        if (not coordinated.get() or any(x is not None for x in (to, target, number))
+                or actor not in dict(ledger(view.events, view.day).votes)):
+            raise ValueError("撤回できる投票宣言がありません。")
+        return "投票宣言を撤回します。", None
     if kind in REPLIES or (kind in OPINIONS and number is not None):
         source = dict(pending(view)).get(number) if type(number) is int else None
         if source is None or msg != latest_reply(view, kind, target, number):
@@ -197,6 +203,8 @@ def requested_target(view: View, ability: Ability) -> int | None:
     kind = {Ability.DIVINE: K.DIVINE, Ability.GUARD: K.GUARD, Ability.REVIVE: K.REVIVE}.get(ability)
     if kind is None or dict(view.known_roles).get(view.seat) is not POWERS[kind][0]:
         return None
+    if coordinated.get():
+        return _commitments(view, kind).get(view.seat)
     today = speeches(view.events, view.day)
     for i in range(len(today) - 1, -1, -1):
         e = today[i]
@@ -337,6 +345,8 @@ def _respond(view, number, speech, choices):
 
 
 def _commitments(view, kind):
+    if coordinated.get():
+        return ledger(view.events, view.day).orders(kind, view.alive)
     today = speeches(view.events, view.day)
     active = {}
     for e in today:
@@ -428,7 +438,8 @@ def propose_dialogue(view: View, *, initiate: bool = False, seed: int = 0) -> Di
     if not waiting and not initiate:
         return None
     today = speeches(view.events, view.day)
-    choices = {e.actor: e.nomination for e in today if e.nomination is not None}
+    choices = ({i: e.nomination for i, e in positions(today, view.day).items()}
+               if coordinated.get() else {e.actor: e.nomination for e in today if e.nomination is not None})
     if waiting:
         return _respond(view, *waiting[0], choices)
     starts = [e for e in today if e.dialogue and e.dialogue.reply_to is None
@@ -484,6 +495,9 @@ def _ballot_answer(view, subject):
     history = speeches(view.events, day)
     announced = next((e.nomination for e in reversed(history)
                       if e.actor == actor and e.nomination is not None), None)
+    if coordinated.get():
+        call = positions(history, day).get(actor)
+        announced = call.nomination if call else None
     note = next((m for m in reversed(view.vote_memory)
                  if m.day == day and m.target == target), None)
     if note:
@@ -514,6 +528,9 @@ def _probe(view, choices, excluded, seed=0):
             for i in others:
                 nominees = [e.nomination for e in speeches(view.events, view.day-1)
                             if e.actor == i and e.nomination is not None]
+                if coordinated.get():
+                    call = positions(view.events, view.day-1).get(i)
+                    nominees = [call.nomination] if call else []
                 if i in last[-1] and (last[0][i] != last[-1][i] or
                                       (nominees and nominees[-1] != last[-1][i])):
                     return Dialogue(K.BALLOT, i)

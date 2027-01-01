@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from .events import Ballot, DialogueKind as K, Speech, VoteMemory
 from .roles import Role
 from .claims import records
-from .version import advanced, integrated
+from .version import coordinated, advanced, integrated
 from .positions import pledge, positions
 from ._tactics import FoxPlan, fox_plan
 
@@ -68,8 +68,8 @@ def guide(view, belief, risks=None):
     joint = None
     if view.round == 1 and role in TOWN:
         line = council(view)
-        if line and line.target in view.alive - {view.seat}:
-            joint = line.target
+        if line:
+            joint = line.ballot_target(view.seat, view.alive, view.round)
     return BallotGuide(certain, plan, joint)
 
 
@@ -86,6 +86,9 @@ def comparison(view, target):
     proposed = next((e.nomination for e in reversed(view.events)
                      if isinstance(e, Speech) and e.day == view.day - 1 and e.actor == target
                      and e.nomination is not None), None)
+    if coordinated.get():
+        call = positions(view.events, view.day-1).get(target)
+        proposed = call.nomination if call else None
     if proposed is not None and proposed != votes[0]:
         return f'昨日、席{target}は席{proposed}を挙げたのに初票は席{votes[0]}。'
     if len(set(votes)) > 1:

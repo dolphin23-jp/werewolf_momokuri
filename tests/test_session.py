@@ -108,12 +108,12 @@ class SessionTests(unittest.TestCase):
         for index in range(4):
             if snapshot(s)["phase"] != "voting":
                 break
-            s.act({"type": "vote", "target": 9 if index == 0 else runoff})
+            s.act({"type": "vote", "target": 2 if index == 0 else runoff})
         s.act({"type": "step"})
         return s
 
     def test_executed_seer_cannot_honor_request(self):
-        s = self.agreed_divination(9)
+        s = self.agreed_divination(6)
         self.assertNotIn(6, s.game.alive)
         self.assertNotIn(6, dict(s.game.reports[1].divinations))
 

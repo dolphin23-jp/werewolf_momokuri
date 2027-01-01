@@ -120,6 +120,7 @@ class DialogueKind(StrEnum):
     AGREE = auto()
     DISSENT = auto()
     COUNTER = auto()
+    WITHDRAW = auto()
     NOMINATE = auto()
     FOLLOW = auto()
     SUSPECT = auto()

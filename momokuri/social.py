@@ -1,6 +1,7 @@
 """Seat-local coalition and personality signals for close decisions."""
 from collections import Counter
-from .events import Ballot, Speech, DialogueKind
+from .events import Ballot, DialogueKind
+from .positions import proposals, targets_by_actor
 from .roles import Role
 
 # Particular concerns, never evidence of a role.
@@ -15,15 +16,10 @@ def coalition(view, belief, risks, board, staging):
     pack = {i for i, r in view.known_roles if r is Role.WOLF and i in view.alive}
     if role is Role.SPY and len(view.alive) <= 2 * len(pack) + 2:
         return {}
-    calls = {}
-    accepted = {}
-    for e in view.events:
-        if isinstance(e, Speech) and e.day == view.day and e.nomination is not None:
-            calls[e.actor] = e.nomination
-            if e.dialogue and e.dialogue.kind is DialogueKind.AGREE:
-                accepted[e.actor] = e.dialogue.to
-            else:
-                accepted.pop(e.actor, None)
+    latest = proposals(view.events, view.day)
+    calls = {i: e.nomination for i, e in latest.items()}
+    accepted = {i: e.dialogue.to for i, e in latest.items()
+                if e.dialogue and e.dialogue.kind is DialogueKind.AGREE}
     if not calls:
         return {}
     front = set()
@@ -63,12 +59,10 @@ def coalition(view, belief, risks, board, staging):
 
 def temperament(view, target, board, belief):
     """Small tie-breaker from the current public conversation and earlier ballots."""
-    calls = {}
+    calls = targets_by_actor(view.events, view.day)
     prior = {}
     shifts = set()
     for e in view.events:
-        if isinstance(e, Speech) and e.day == view.day and e.nomination is not None:
-            calls[e.actor] = e.nomination
         if isinstance(e, Ballot):
             if e.round > 1:
                 shifts.update(i for i, t in e.votes if i in prior and prior[i] != t)

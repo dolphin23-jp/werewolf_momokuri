@@ -9,7 +9,7 @@ from momokuri.events import Ballot, Phase
 from momokuri.perspective import perspective
 from momokuri.positions import positions, pledge
 from momokuri.record import PHASE40, PHASE38, Record
-from momokuri.version import audited, integrated
+from momokuri.version import audited, coordinated, integrated
 
 
 def play(task):
@@ -29,11 +29,13 @@ def play(task):
             for flag in (False, True):
                 token = integrated.set(flag)
                 revision = audited.set(False)
+                coordination = coordinated.set(False)
                 try:
                     boards[flag] = perspective(snapshot)
                 finally:
                     integrated.reset(token)
                     audited.reset(revision)
+                    coordinated.reset(coordination)
         record.act({"type": "step"})
         if opening:
             ballot = game.view().events[-1]
