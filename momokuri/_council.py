@@ -8,6 +8,7 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import combinations, product
 
+from .adaptation import explanation, scan_order, trends, weighted
 from ._finish import finish
 from ._policy import policy, Village
 from ._testimony import testimony
@@ -103,7 +104,7 @@ def _worlds(public):
         if event.day > 2:
             dusk = replace(public, day=event.day-1, phase=Phase.NIGHT, alive=alive,
                            events=public.events[:pos])
-            previous = _plan(dusk, policy.get())
+            previous = _plan(dusk, policy.get(), trends.get())
             if previous:
                 missing = set(event.missing)
                 def consistent(w):
@@ -195,16 +196,30 @@ def public_view(view):
 
 
 def council(view):
-    return _plan(public_view(view), policy.get()) if active(view) else None
+    return _plan(public_view(view), policy.get(), trends.get()) if active(view) else None
 
 
 @lru_cache(maxsize=32)
-def _plan(public, mode):
+def _plan(public, mode, model):
     worlds = _worlds(public)
     if not worlds:
         return None
     alive = public.alive
-    target, cleared, reason = _vote(worlds, alive, mode.village if mode else Village())
+    masses = None
+    if model and model.adapt_village:
+        masses = weighted(worlds, public.events, model)
+    weights = mode.village if mode else Village()
+    target, cleared, reason = _vote(worlds, alive, weights)
+    if masses and min(masses) != max(masses):
+        # Only the fallback vote sees the bias. Deaths, certificates, cleared
+        # seats and pair counts always use the full unweighted hypotheses.
+        biased = tuple(w for w, m in zip(worlds, masses) for _ in range(m))
+        target, _, reason = _vote(biased, alive, weights)
+        if target:
+            share = sum(w[target] is R.WOLF for w in biased) / len(biased)
+            helper = sum(w[target] in (R.SPY, R.MADMAN) for w in biased) / len(biased)
+            reason = (explanation(model) + f"傾向を加味すると席{target}は狼{share:.0%}、"
+                      f"狂人かスパイ{helper:.0%}の見立てだよ。")
     night = public.phase is Phase.NIGHT
     line = finish(worlds, alive, night=night) if mode else None
     if line and not night:
@@ -219,8 +234,11 @@ def _plan(public, mode):
     testers, seers = _test(worlds, dusk)
     guards = line.guards if line else _guard(worlds, dusk)
     pairs = len({tuple(i for i, r in enumerate(w) if r is R.WOLF) for w in worlds})
+    scan = line.scan if line else None
+    if not line and masses:
+        scan = scan_order(worlds, masses, dusk)
     return Council(pairs, cleared, target, testers, seers, guards, reason,
-                   line.scan if line else None, line.ballots if line else 0,
+                   scan, line.ballots if line else 0,
                    line.branches if line else 0)
 
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from examples.discovery import SEEDS, audit, generate, read, survived
 from momokuri._policy import CHALLENGER, CHAMPION, Pack, Policy, Village, policy
 from momokuri.evolution import scenarios
-from momokuri.record import FORMAT, PHASE30
+from momokuri.record import PHASE33, PHASE30
 from momokuri.session import Session
 
 EXTRA = (*scenarios(10001, 16), 10207, 10381)
@@ -37,7 +37,7 @@ def evaluate(task):
 
 def compare(folder, seed, candidate):
     old, new = (read(folder / name, seed, version)
-                for name, version in (("old", PHASE30), ("new", FORMAT)))
+                for name, version in (("old", PHASE30), ("new", PHASE33)))
     other = json.loads((folder / "candidate" / f"F{seed}.json").read_text(encoding="utf-8"))
     if old["roles"] != new["roles"] or survived(old) != survived(new):
         raise ValueError(f"unmatched F{seed}")
@@ -105,7 +105,7 @@ def main():
             dest = path / f"F{item['seed']}.json"
             dest.write_text(json.dumps(item, ensure_ascii=False), encoding="utf-8")
             print(item["seed"], item["side"], flush=True)
-    generate(args.folder, args.jobs, (("old", PHASE30), ("new", FORMAT)), seeds)
+    generate(args.folder, args.jobs, (("old", PHASE30), ("new", PHASE33)), seeds)
     rows = [compare(args.folder, s, candidate) for s in seeds]
     report = {"matches": rows, "released": asdict(CHAMPION), "candidate": asdict(candidate)}
     for group, selected in (("paired", SEEDS), ("extra", EXTRA)):

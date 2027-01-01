@@ -9,7 +9,7 @@ function loadSlots(){
   try{
    const saved=JSON.parse(localStorage.getItem(storagePrefix+slot));
    const data=saved?.record;
-   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
+   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
     &&Array.isArray(data.actions)&&Number.isFinite(saved.at)?saved:null;
   }catch{slots[slot]=null;storageWarning=true}
  }
@@ -60,10 +60,10 @@ function archive(){
     ${btn('load:'+key,icon('play')+(live?'続きから':'リプレイ'),live?'primary':'dark')}
     ${btn('forget:'+key,'削除','link')}</div></div>`;
  }).join('');
- modal('対局記録',cards+`<p>${storageWarning?'この環境での記録はページを閉じると消えます。ゲーム内でダウンロードしたJSONを選んでください。':'同じブラウザに途中の対局と終局した対局を各1件保存します。別の端末やブラウザでは保存したJSONを選んでください。'}</p>
+ modal('対局記録',cards+btn('trends','特殊Fの戦術履歴　'+trendLog.length+'局','light wide')+`<p>${storageWarning?'この環境での記録はページを閉じると消えます。ゲーム内でダウンロードしたJSONを選んでください。':'同じブラウザに途中の対局と終局した対局を各1件保存します。別の端末やブラウザでは保存したJSONを選んでください。'}</p>
  <div class="file-choice"><label for="record-file" class="dark wide">${icon('history')} 記録ファイルを開く</label>
  <input type="file" id="record-file" accept=".json,application/json"></div>
- <p>Phase 11・15・21 の記録に対応しています。再現には少し時間がかかります。</p>`);
+ <p>Phase 11・15・21・29・30・33の記録に対応しています。再現には少し時間がかかります。</p>`);
 }
 function overwriteWarning(next){
  modal('中断した対局があります','<p>続けると途中の自動保存が置き換わります。前の対局を残すには、再開して「保存」からダウンロードしてください。</p>'+
@@ -116,3 +116,42 @@ function replayControls(s){
  btn('result','結果へ','primary')}</div>`;
 }
 loadSlots();
+
+// Store anonymous features only. The checksum stays local to prevent double counts.
+const trendKey=storagePrefix+'fo-trends-34';
+let trendLog=[];
+function validSample(row){
+ const town=r=>['hunter','villager','seer','medium'].includes(r);
+ return Array.isArray(row)&&row.length===5&&town(row[0])&&town(row[1])&&row[0]<=row[1]
+  &&(row[2]===null||town(row[2]))&&(row[3]===null||town(row[3]))
+  &&['village','wolves','fox','draw'].includes(row[4]);
+}
+function loadTrends(){
+ try{
+  const saved=JSON.parse(localStorage.getItem(trendKey)||'[]');
+  if(Array.isArray(saved))trendLog=saved.filter(t=>typeof t?.id==='string'&&validSample(t.row)).slice(-16);
+ }catch{storageWarning=true}
+}
+function rememberTrends(action,prev,after,record){
+ if(!record||prev?.outcome||!after.outcome||after.replay||record.format!=='momokuri-34.1'
+   ||['start','restore','result','frame','pov'].includes(action.type))return;
+ const row=after.review?.adaptation?.sample;
+ if(!validSample(row))return;
+ loadTrends();
+ if(trendLog.some(t=>t.id===record.checksum))return;
+ trendLog=[...trendLog,{id:record.checksum,row}].slice(-16);
+ try{localStorage.setItem(trendKey,JSON.stringify(trendLog))}catch{storageWarning=true}
+}
+function trendSettings(){
+ const counts=new Map();
+ for(const {row} of trendLog){
+  const name=row.slice(0,2).map(r=>roles[r][0]).join('・');
+  counts.set(name,(counts.get(name)||0)+1);
+ }
+ modal('特殊Fの戦術履歴',`<p>初朝に村長が生存し、9人が村側の役職をCOした対局を最大16局、このブラウザに保存します。村は狼の騙り方を、狼は村の投票・占い先や過去の勝敗を次の作戦に使います。</p>
+ <h3>記録した対局　${trendLog.length}局</h3>
+ ${[...counts].map(([pair,n])=>`<div class="between history"><span>${pair}</span><b>${n}局</b></div>`).join('')}
+ <p>席名や発言内容は学習に使いません。再現のため保存ファイルに開始時の傾向を含めます。過去の対局の再生は学習対象外です。</p>
+ ${trendLog.length?btn('reset-trends','戦術履歴を消す','light wide'):''}${btn('close','閉じる','primary wide')}`);
+}
+loadTrends();

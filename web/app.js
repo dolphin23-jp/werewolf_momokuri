@@ -115,7 +115,7 @@ function showLobby(){
  <div class="segment">${btn('join',icon('player')+'参加する','','aria-pressed="'+(human!==null)+'"')+btn('watch',icon('eye')+'観戦する','','aria-pressed="'+(human===null)+'"')}</div>
  <div><div class="between field-label"><span class="field">配役ルール</span>${btn('guide','役職一覧','link')}</div>
  <div class="variants">${Object.keys(extra).map(r=>btn('variant:'+r,'特殊'+r,'','aria-pressed="'+(r===v)+'"')).join('')}</div>
- ${roster(v)}</div>
+ ${roster(v)}${v==='F'?btn('trends','戦術履歴　'+trendLog.length+'局','link'):''}</div>
  ${human!==null?`<div><label for="requested" class="field">希望役職</label>
  <select id="requested">${opt('','おまかせ（ランダム）')+roleTypes(v).map(r=>opt(r,roles[r][0],requested===r)).join('')}</select></div>`:
  '<div><h3>AI同士の対局を観戦</h3><p>全体の公開情報と各席の視点を切り替えられます。</p></div>'}
@@ -269,6 +269,24 @@ function openingReview(plans){
  ${plans.map(p=>`<div class="history"><b>${esc(p.label)}</b><br>騙りの配分 ${p.responses}通り ／ 狼の候補 最大${p.pairs}組<br>村側と分かる人数 最低${p.cleared}人</div>`).join('')}
  </details>`;
 }
+function trendReview(study){
+ if(!study)return '';
+ const role=r=>r?roles[r][0]:'なし';
+ const pair=p=>p.map(role).join('・');
+ const options=study.options||[];
+ const total=options.reduce((a,[,w])=>a+w,0);
+ return `<details class="history"><summary>対戦から学んだ傾向　${study.local}局</summary>
+ <p>対局開始時の端末の履歴に、開発時の38局を${study.reference}局分の重みで加えました。</p>
+ <p>多かった狼の騙り　<b>${pair(study.common)}</b><br>
+ 村の初票が集まったCO　${role(study.vote)}<br>
+ 占われやすかったCO　${role(study.scan)}</p>
+ <p>村は過去の騙りを投票と占いの参考にします。詰み筋はすべての内訳で確認します。</p>
+ ${study.sample?`<p>今回の狼のCO　<b>${pair(study.sample.slice(0,2))}</b></p>`:'<p>今回は履歴の集計対象外です。</p>'}
+ ${options.length?`<details><summary>AI狼2人が選ぶ騙りの割合</summary>
+ <p>初票や占いが集中した役職と、負けが続いた組み合わせを選びにくくします。人間が狼のときは本人との相談を優先します。</p>
+ ${options.map(([p,w])=>`<div class="between"><span>${pair(p)}</span><b>${(100*w/total).toFixed(1)}%</b></div>`).join('')}</details>`:''}
+ </details>`;
+}
 function endgameReview(review){
  const study=review.endgame;
  if(!study)return '';
@@ -290,7 +308,7 @@ function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
- ${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
@@ -380,7 +398,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -431,6 +449,7 @@ worker.onmessage=({data})=>{
  const action=pending,prev=game;
  game=data.state;pending=null;
  if(data.record)savePosition(data.record);
+ rememberTrends(action,prev,game,data.record);
  if(action.type==='speak'||game.phase!=='day')draft='';
  if(['start','restore'].includes(action.type)){
   tab='log';auto=game.human==null&&action.type==='start';
@@ -549,7 +568,8 @@ function info(i){
 }
 function startMatch(){
  const seed=crypto.getRandomValues(new Uint32Array(1))[0];
- send({type:'start',variant:lobby.variant,seed,human:lobby.human,requested:lobby.human?lobby.requested:null});
+ loadTrends();
+ send({type:'start',variant:lobby.variant,seed,history:lobby.variant==='F'?trendLog.map(t=>t.row):null,human:lobby.human,requested:lobby.human?lobby.requested:null});
 }
 function back(){
  clearTimeout(timer);auto=false;draft='';tab='log';game=null;journal=null;render();
@@ -579,6 +599,12 @@ document.addEventListener('click',event=>{
   else info(i);return;
  }
  if(!game){
+  if(a==='trends')return trendSettings();
+  if(a==='reset-trends')return modal('戦術履歴を消しますか？','<p>次の新規対局から初期の傾向を使います。保存済みの対局とリプレイは変わりません。</p>'+btn('erase-trends','消す','primary wide')+btn('trends','戻る','light wide'));
+  if(a==='erase-trends'){
+   try{localStorage.removeItem(trendKey)}catch{storageWarning=true}
+   trendLog=[];render();return trendSettings();
+  }
   if(a==='load')return restoreRecord(slots[v].record);
   if(a==='replace-file')return restoreRecord(selectedRecord);
   if(a==='forget')return modal('この記録を削除しますか？','<p>この端末の'+(v==='running'?'中断した対局':'前回の対局')+'を削除します。</p>'+btn('delete:'+v,'削除','primary wide')+btn('archive','戻る','light wide'));

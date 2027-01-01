@@ -3,6 +3,7 @@ from functools import lru_cache
 from itertools import product
 from random import Random
 
+from .adaptation import choose_pair, trends
 from ._council import active, council, public_view, _worlds
 from ._policy import policy
 from .discovery import TOWN, opening_search
@@ -34,6 +35,9 @@ def counter_cover(view, seed):
     if len(pack) != 2 or view.seat not in pack or view.participant in pack:
         return None
     ranked = cover_scores(mode.pack)
+    model = trends.get()
+    if model and model.adapt_pack:
+        return choose_pair(ranked, model, seed, pack)[pack.index(view.seat)]
     best = [pair for worst, total, pair in ranked if (worst, total) == ranked[0][:2]]
     pair = Random(f"counter:{seed}:{pack}").choice(best)
     return pair[pack.index(view.seat)]
@@ -49,11 +53,11 @@ def raid(view):
     plan = council(view)
     if not plan:
         return None
-    return _raid(public_view(view), pack, plan.guards, mode)
+    return _raid(public_view(view), pack, plan.guards, mode, trends.get())
 
 
 @lru_cache(maxsize=64)
-def _raid(public, pack, guards, mode):
+def _raid(public, pack, guards, mode, model):
     # Both wolves see the same board. Never consult actual protection orders.
     possible = [w for w in _worlds(public) if all(w[i] is R.WOLF for i in pack)]
     if not possible:

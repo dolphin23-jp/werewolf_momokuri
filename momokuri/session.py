@@ -6,6 +6,8 @@ from random import Random
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
+from ._counterplay import cover_scores
+from .adaptation import describe as describe_trends, distribution, observe, trends
 from .discovery import opening_search
 from .claims import active_claims
 from .dialogue import converse, pending, propose_dialogue, requested_target
@@ -59,6 +61,7 @@ class Session:
         self._plans = []
         self._opening = False
         self._policy = policy.get()
+        self._trends = trends.get()
         self._lines = []
         self._prepare_night()
 
@@ -93,7 +96,7 @@ class Session:
                     dict(label=p.label, pairs=p.worst_pairs, cleared=p.guaranteed_clear,
                          responses=len(p.responses)) for p in opening_search()
                 ]
-        return {
+        state = {
             "variant": view.variant, "day": view.day, "phase": view.phase,
             "round": view.round, "minutes": view.minutes, "human": self.human, "pov": self.pov,
             "alive": sorted(view.alive), "roles": [known.get(i) for i in range(10)],
@@ -105,6 +108,14 @@ class Session:
             "challenges": list(choices.get("challenge", {}).values()),
             "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
         }
+
+        if self._opening and self._trends and review is not None:
+            report = describe_trends(self._trends)
+            report["sample"] = observe(state)
+            if self._policy and self._policy.pack and self._trends.adapt_pack:
+                report["options"] = distribution(cover_scores(self._policy.pack), self._trends)
+            review["adaptation"] = report
+        return state
 
     def act(self, action: dict) -> None:
         """Advance one public step, or commit a human input without auto-speaking."""

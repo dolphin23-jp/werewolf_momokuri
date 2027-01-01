@@ -2,7 +2,7 @@
 
 import json
 
-from momokuri.record import Record, FORMAT, PHASE30, PHASE29, PHASE21
+from momokuri.record import Record, FORMAT, PHASE33, PHASE30, PHASE29, PHASE21
 from momokuri.dialogue import parse_dialogue, _render
 
 _record = None
@@ -15,7 +15,7 @@ def dispatch(raw, progress=None):
     if kind == "interpret":
         # Read-only feedback. No action, bookmark or effect on the clock.
         preview = {}
-        if _record and _record.version in (FORMAT, PHASE30, PHASE29, PHASE21):
+        if _record and _record.version in (FORMAT, PHASE33, PHASE30, PHASE29, PHASE21):
             session = _record.session
             view = session.game.view(session.human)
             try:
@@ -33,7 +33,7 @@ def dispatch(raw, progress=None):
         if kind == "start":
             _record = Record(variant=command["variant"], seed=command["seed"],
                              human=command.get("human"), requested=command.get("requested") or None,
-                             samples=command.get("samples", 4))
+                             samples=command.get("samples", 4), history=command.get("history"))
         elif kind == "restore":
             _record = Record.restore(command["record"], progress)
         elif kind != "result":

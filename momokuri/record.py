@@ -8,10 +8,12 @@ from .claims import active_claims
 from .events import Phase
 from .session import Session, _event, public_log
 
+from .adaptation import Trends, trends, validate
 from ._policy import CHAMPION, policy
 from .version import advanced, discovery, legacy, modern
 
-FORMAT = "momokuri-33.1"
+FORMAT = "momokuri-34.1"
+PHASE33 = "momokuri-33.1"
 PHASE30 = "momokuri-30.1"
 PHASE29 = "momokuri-29.1"
 PHASE21 = "momokuri-21.1"
@@ -66,7 +68,7 @@ class _Frame:
 class Record:
     """A session, its accepted inputs and compact bookmarks into append-only logs."""
 
-    def __init__(self, *, variant, seed, human, requested=None, samples=4, version=FORMAT):
+    def __init__(self, *, variant, seed, human, requested=None, samples=4, version=FORMAT, history=None):
         if type(seed) is not int or not 0 <= seed <= 0xffffffff:
             raise ValueError("シードの値が正しくありません。")
         if type(samples) is not int or not 1 <= samples <= 4:
@@ -74,8 +76,15 @@ class Record:
         if not isinstance(variant, str) or (requested is not None and not isinstance(requested, str)):
             raise ValueError("村の設定を読み取れません。")
         self.setup = dict(variant=variant, seed=seed, human=human, requested=requested, samples=samples)
+        self._trends = None
+        if version == FORMAT and variant == "F":
+            self._trends = Trends(validate([] if history is None else history))
+        elif history is not None:
+            raise ValueError("この対局に戦術履歴は指定できません。")
         self.version = version
         self.session = self._run(Session, **self.setup)
+        if self._trends:
+            self.setup["history"] = [list(row) for row in self._trends.rows]
         self._actions = []
         self._frames = []
         self._chapters = []
@@ -83,14 +92,16 @@ class Record:
         self._mark()
 
     def _run(self, function, *args, **kwargs):
-        current = modern.set(self.version in (FORMAT, PHASE30, PHASE29, PHASE21))
-        rules = advanced.set(self.version in (FORMAT, PHASE30, PHASE29))
-        explore = discovery.set(self.version in (FORMAT, PHASE30))
-        trained = policy.set(CHAMPION if self.version == FORMAT else None)
+        current = modern.set(self.version in (FORMAT, PHASE33, PHASE30, PHASE29, PHASE21))
+        rules = advanced.set(self.version in (FORMAT, PHASE33, PHASE30, PHASE29))
+        explore = discovery.set(self.version in (FORMAT, PHASE33, PHASE30))
+        trained = policy.set(CHAMPION if self.version in (FORMAT, PHASE33) else None)
+        prior = trends.set(self._trends)
         token = legacy.set(self.version == OLD)
         try:
             return function(*args, **kwargs)
         finally:
+            trends.reset(prior)
             policy.reset(trained)
             discovery.reset(explore)
             advanced.reset(rules)
@@ -130,18 +141,23 @@ class Record:
 
     def export(self):
         """This record is private. It includes the seed and the player's own whispers."""
-        data = dict(format=self.version, setup=self.setup.copy(), actions=[a.copy() for a in self._actions],
+        setup = self.setup.copy()
+        if self._trends:
+            setup["history"] = [list(row) for row in self._trends.rows]
+        data = dict(format=self.version, setup=setup, actions=[a.copy() for a in self._actions],
                     pov=self.session.pov, position=self._position())
         return dict(data, checksum=_checksum(data))
 
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE33, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)
-                or data["setup"].keys() != {"variant", "seed", "human", "requested", "samples"}
+                or data["setup"].keys() != ({"variant", "seed", "human", "requested", "samples"}
+                    | ({"history"} if data["format"] == FORMAT and data["setup"].get("variant") == "F" else set()))
+                or ("history" in data["setup"] and not isinstance(data["setup"]["history"], list))
                 or not isinstance(data["actions"], list) or len(data["actions"]) > _MAX_ACTIONS
                 or _checksum({k: v for k, v in data.items() if k != "checksum"}) != data["checksum"]):
             raise ValueError("記録が破損しています。元のファイルを確認してください。")
