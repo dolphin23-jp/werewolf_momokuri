@@ -203,7 +203,7 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.argument?(e.argument.kind==='question'?'争点':e.argument.kind==='challenge'?'異議':'進行案'):e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const tags=e.argument?(e.argument.kind==='question'?'争点':e.argument.kind==='challenge'?'異議':e.argument.kind==='defend'?'再反論':e.argument.kind==='concede'?'案の撤回':'進行案'):e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
  const reply=e.argument?.reply_to||e.dialogue?.reply_to||e.rebuttal?.reply_to;
  const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
@@ -363,6 +363,32 @@ function showCommitments(){
  modal('今日の宣言と約束','<p>本人の投票宣言と、引き受けた夜の依頼を表示します。投票先の変更は再宣言で伝えられます。投票済みの票は変わりません。</p>'+
   commitments(book,game.day)+(book.votes.some(([i])=>i===game.human)?btn('reply:投票宣言を撤回します','投票宣言を撤回','light wide'):''));
 }
+function deliberationReview(d){
+ const r=d.revision;
+ if(!r)return '';
+ const n=r.night_plan;
+ const lines=[];
+ if(n){
+  const guard=d.kind==='guard';
+  const first=guard?'判定役狙い':'通常護衛',second=guard?'判定役を避ける襲撃':'判定役を優先する護衛';
+  lines.push('<b>昼の案から今夜の行動へ</b>');
+  lines.push(names[n.executed]+'の処刑後、結果を聞きたい候補は '+n.watched.map(i=>names[i]).join('、')+'。');
+  lines.push(first+'だけを想定すると '+names[n.normal]+'。'+second+'も考えると '+names[d.preferred]+'。同じ'+n.deals+'配役での本人の勝数を比較。');
+  for(const b of n.rows)lines.push((b.target===d.preferred?'◎ ':'')+names[b.target]+'　'+first+' '+b.normal+'勝 ／ '+second+' '+b.denial+'勝');
+ }
+ const notes=new Set((r.followup||[]).map(x=>x.text));
+ for(const note of notes)lines.push(label(note));
+ const prob=p=>p==null?'—':(100*p).toFixed(1)+'%';
+ if(r.hypotheses?.length)lines.push('<b>提案時の利害を再検討</b><br>当日の初票時点から現在までの両狼の推定。動機そのものの確率ではありません。');
+ for(const x of r.hypotheses||[]){
+  const parts=[x.day+'日目#'+x.number+' '+names[x.speaker]+'は'+names[x.target]+'を推し、'+names[x.other]+'を残す案。初票は'+(names[x.vote]??'不明')+'。'];
+  for(const [key,seat,why] of [['rescue',x.other,'仲間を残す'],['bus',x.target,'身内切り']]){
+   if(x.after[key]!=null)parts.push(names[seat]+'との両狼（'+why+'） '+prob(x.before?.[key])+' → '+prob(x.after[key]));
+  }
+  lines.push(parts.join('<br>'));
+ }
+ return lines.length?'<details class="deliberation"><summary>進行の続きと利害の再検討</summary><p>'+lines.join('</p><p>')+'</p></details>':'';
+}
 function horizonReview(d){
  const h=d.revision?.horizon;
  if(!h)return '';
@@ -430,7 +456,7 @@ function thoughts(){
   ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
   ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
   <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
-  ${horizonReview(d)}${revisionReview(d)}${argumentReview(d)}${socialReview(d)}
+  ${deliberationReview(d)}${horizonReview(d)}${revisionReview(d)}${argumentReview(d)}${socialReview(d)}
   ${d.adjustments.filter(a=>a.code!=="horizon"||a.target===d.target).map(a=>`<p>${label(a.reason)}</p>`).join('')}
   <details><summary>候補別の先読み結果（各${d.samples}試行）</summary>
   ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${Math.round(o.win*d.samples)}勝 / ${d.samples}回（${percent(o.win)}）</div>`).join('')}</details>
@@ -512,7 +538,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -523,7 +549,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;

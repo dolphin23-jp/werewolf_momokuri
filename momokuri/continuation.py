@@ -111,6 +111,8 @@ class Reply:
     readers: tuple
     reports: tuple
     deny: bool = False
+    watched: tuple = ()
+    counter: bool = False
 
     @classmethod
     def public(cls, view):
@@ -122,6 +124,12 @@ class Reply:
         return cls(readers, reports)
 
     def raid(self, executed, targets, rng):
+        if self.watched:
+            exposed = targets.intersection(self.watched)
+            if self.counter:
+                targets = targets - exposed or targets
+            elif exposed:
+                return rng.choice(sorted(exposed))
         check = any(t == executed for _, t, _ in self.reports)
         preferred = R.MEDIUM if check else R.SEER
         pool = [i for i, r in self.readers if r == preferred and i in targets]

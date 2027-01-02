@@ -10,7 +10,7 @@ from .claims import records
 from .events import Ballot, ReasonKind, Speech, VoteReason
 from .roles import Role
 from .positions import indirect, positions
-from .version import coordinated, audited
+from .version import deliberating, coordinated, audited
 
 
 def _leaders(tally: Counter) -> set[int]:
@@ -115,6 +115,36 @@ def pivotal(reason: VoteReason, events: Iterable[object]) -> bool:
     return False
 
 
+def intervention(reason, events):
+    """A new active report between the declaration and ballot may justify changing.
+    Order of public events cannot establish when a sealed early vote was cast.
+    """
+    if reason.kind != ReasonKind.MISMATCH:
+        return None
+    prefix = []
+    for e in events:
+        if isinstance(e, Ballot) and e.day == reason.day:
+            break
+        prefix.append(e)
+    call = positions(prefix, reason.day).get(reason.actor)
+    if not call or call.nomination != reason.other:
+        return None
+    index = max(i for i,e in enumerate(prefix) if e == call)
+    active = records(prefix)
+    before = records(prefix[:index])
+    for e in prefix[index+1:]:
+        if not isinstance(e, Speech) or e.actor == reason.actor or not e.claim:
+            continue
+        c = e.claim
+        if (c.role != Role.SEER or c not in active.get(e.actor, ())
+                or c in before.get(e.actor, ())):
+            continue
+        if ((c.target == reason.target and c.is_wolf is True)
+                or (c.target == reason.other and c.is_wolf is False)):
+            return f"席{e.actor}が席{c.target}に" + ("●" if c.is_wolf else "○")
+    return None
+
+
 def describe(reason: VoteReason, events: Iterable[object]) -> str:
     """Describe the evidence and mark suspicions as questions or hypotheses."""
     actor, target, other = reason.actor, reason.target, reason.other
@@ -127,6 +157,8 @@ def describe(reason: VoteReason, events: Iterable[object]) -> str:
                 f"席{other}をかばったのかな。席{actor}が気になる。")
     claim = "自分が●を出した" if reason.kind is ReasonKind.BLACK_DODGE else ""
     fact = f"{when}、席{actor}は{claim}席{other}を推したのに、初回は席{target}に投票。"
+    if deliberating.get() and (update := intervention(reason, events)):
+        return fact + f"提案後に{update}を出したね。判断を変えたのはそのため？"
     if pivotal(reason, events):
         timing = "初回で" if any(isinstance(e, Ballot) and e.day == reason.day
                                  and e.round > 1 for e in events) else ""
@@ -174,9 +206,11 @@ def vote_factors(
             opposed |= idx.mask(actor, Role.SPY) & among(idx, recipients, Role.WOLF)
         factors.append((opposed, -1))
 
-    mismatches = Counter(r.actor for r in reasons if r.kind is ReasonKind.MISMATCH)
+    unexplained = [r for r in reasons if not (
+        deliberating.get() and use_claims and intervention(r, events))]
+    mismatches = Counter(r.actor for r in unexplained if r.kind is ReasonKind.MISMATCH)
     strongest = {}
-    for reason in reasons:
+    for reason in unexplained:
         actor = reason.actor
         # A runoff switch can be a normal attempt to break a tie. It is
         # worth asking about, but cannot by itself show a secret alliance.

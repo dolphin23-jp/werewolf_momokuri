@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import log2
 
-from . import judgment
-from .version import judging, planning
+from . import judgment, deliberation
+from .version import judging, planning, deliberating
 from .claims import NAMES, records
 from .events import Argument, Ballot, Speech
 from .inference import infer
@@ -142,6 +142,9 @@ def issue(view):
         rival = t in stories and groups[stories[t][-1].role] > 1
         return (witnesses + 1.5*disagreement + .7*rival + counts[t] + .25*votes[t]
                 + board[t].value)
+    if deliberating.get() and view.participant not in dict(book.votes):
+        if conflict := deliberation.dispute(view):
+            return conflict
     ranked = sorted(board, key=salience, reverse=True)
     human = dict(book.votes).get(view.participant)
     first = book.speeches[human-1].nomination if human else ranked[0]
@@ -167,8 +170,15 @@ def changed_topic(view, turns):
 def choices(view):
     """All public arguments a human can make now, with a stable same-day link."""
     turns = _turns(view)
+    answers = []
+    if deliberating.get() and (case := deliberation.challenged(view)) and case[1].actor == view.seat:
+        ref, e = case
+        a = e.argument
+        if deliberation.backup(view, ref, a):
+            answers.append(Argument("defend", a.target, a.alternative, reply_to=ref))
+        answers.append(Argument("concede", a.target, a.alternative, reply_to=ref))
     if len(turns) >= 5:
-        return []
+        return answers
     if turns and not changed_topic(view, turns):
         n, previous = turns[-1]
         pair = (previous.argument.target, previous.argument.alternative)
@@ -182,7 +192,7 @@ def choices(view):
     if (judging.get() and n and view.seat == view.participant and previous.actor != view.seat
             and judgment.challenge(view, previous)):
         options.append(Argument("challenge", *pair, reply_to=n))
-    return options
+    return options + answers
 
 
 def reasons(view, t, other, board, ref):
@@ -203,6 +213,8 @@ def reasons(view, t, other, board, ref):
 
 
 def render(view, a):
+    if a.kind in ("concede", "defend"):
+        return deliberation.response_text(view, a)
     if a.kind == "challenge":
         return judgment.challenge(view, _turns(view)[-1][1])
     t, other = a.target, a.alternative
@@ -240,6 +252,8 @@ def render(view, a):
         return (f"夜に人間が一人ずつ減るなら、吊りは今日を含めて目安{count}回。"
                 + reason + f"次の投票までに村が負ける危険を抑えたいから席{t}を推すよ。")
     if a.kind == "pressure":
+        if deliberating.get() and (detail := deliberation.citation(view, t)):
+            return detail + f"席{other}より席{t}を先に疑ってる。"
         if any(sign for _, sign in reports):
             return f"席{t}には{fact}。●を重く見て席{other}より席{t}を先に疑ってる。"
         same = [i for i, cs in stories.items() if i in view.alive - {t} and t in stories
@@ -333,7 +347,7 @@ def turn(view):
     if any(e.actor == view.seat and e.argument.kind != "question" for _, e in turns):
         return None
     belief = infer(view)
-    if judging.get() and last.argument.kind not in ("challenge", "question"):
+    if judging.get() and last.argument.kind not in ("challenge", "question", "defend", "concede"):
         objection = judgment.challenge(view, last)
         if objection and view.seat not in (last.argument.target, last.argument.alternative):
             assessment = judgment.assess(view, belief, routes(view, belief), last_number, last)
@@ -350,7 +364,7 @@ def turn(view):
 
 def statement(view, a):
     turns = _turns(view)
-    if a.kind == "challenge":
+    if a.kind in ("challenge", "defend", "concede"):
         return render(view, a)
     if not turns or a.kind == "question" or turns[-1][1].argument.kind in ("question", "challenge"):
         return render(view, a)
@@ -438,6 +452,8 @@ def night_adjustment(view, belief):
     result = {}
     latest = {e.actor: (n, e.argument) for n, e in _turns(view)
               if not judging.get() or e.argument.kind not in ("question", "challenge")}
+    if deliberating.get():
+        latest = {actor: (n, e.argument) for actor, (n, e) in deliberation.latest(view.events, view.day).items()}
     claims = records(view.events).get(view.seat, ())
     if not claims or claims[-1].role is not R.SEER:
         return result
@@ -446,14 +462,25 @@ def night_adjustment(view, belief):
                 e.claim.retract or e.claim.role is not R.SEER or e.claim.target == a.probe)
                 for e in ledger(view.events, view.day).speeches[n:]):
             continue
-        if (a.kind == "inspect" and a.witness == view.seat and a.target == executed
-                and a.probe in view.alive and (gain := scan_value(belief, a)) > 0):
+        if a.kind != "inspect" or a.witness != view.seat or a.target != executed or a.probe not in view.alive:
+            continue
+        # The execution already happened. Do not subtract its victim a second time.
+        if deliberating.get():
+            if not any(test["number"] == n for test in deliberation.tests(view, view.day)):
+                continue
+            gain = entropy(belief.probability({a.probe: R.WOLF}))
+        else:
+            gain = scan_value(belief, a)
+        if gain > 0:
             result[a.probe] = .25*gain
     return result
 
 
 def retrospective(view):
     """Check yesterday's test against the new public reports only."""
+    if deliberating.get():
+        cases = list(deliberation.outcomes(view))
+        return max(cases, key=lambda row: bool(row["clash"]))["text"] if cases else None
     yesterday = view.day - 1
     executed = next((e.executed for e in reversed(view.events)
                      if isinstance(e, Ballot) and e.day == yesterday), None)

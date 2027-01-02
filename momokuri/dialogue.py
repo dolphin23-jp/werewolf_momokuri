@@ -11,7 +11,7 @@ from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
 from .positions import ledger, positions
-from .version import coordinated, audited, advanced, integrated, legacy, modern
+from .version import deliberating, coordinated, audited, advanced, integrated, legacy, modern
 from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
@@ -34,6 +34,10 @@ def _reason(view, actor, target):
     if target == 0 and view.variant != "B" and any(
             isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing for e in view.events):
         return "初夜は護衛できないのに、襲撃先の席0が生きてたよね。狐を疑ってる。"
+    if deliberating.get():
+        from .deliberation import citation
+        if detail := citation(view, target):
+            return detail
     witnesses = black_reports(view.events).get(target, set())
     if actor in witnesses:
         return f"占いで席{target}に●を出したからだよ。"
@@ -104,6 +108,10 @@ def _render(view, msg):
             return lead + _opinion_text(view, kind, target), None
         if kind is K.ANSWER:
             if target is None:
+                if deliberating.get() and request is K.WHY:
+                    from .deliberation import explain
+                    if detail := explain(view, actor):
+                        return lead + detail, None
                 if request is K.BALLOT:
                     return lead + _ballot_answer(view, source.dialogue.target), None
                 if request is K.OPINION:
@@ -271,6 +279,11 @@ def _respond(view, number, speech, choices):
                 candidate = plan.target
         if candidate is None and modern.get() and msg.kind is K.ASK:
             candidate = shortlist(view, infer(view))
+        if deliberating.get() and msg.kind is K.WHY:
+            from .deliberation import latest
+            case = latest(view.events, view.day).get(actor)
+            if case and (candidate is None or candidate == case[1].argument.target):
+                return reply(number, speech, K.ANSWER)
         if candidate is None and msg.kind is K.WHY:
             return reply(number, speech, K.REFUSE)
         return reply(number, speech, K.ANSWER, candidate)

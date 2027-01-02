@@ -1,8 +1,8 @@
 """Evaluate an argument from one listener's prefix. Never give these notes to a speaker."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from . import revision
-from .version import revising, planning
+from .version import revising, planning, deliberating
 from .continuation import exposure, motives
 from .claims import records
 from .events import Speech
@@ -71,9 +71,20 @@ def assess(view, belief, board, number, speech):
         intent += (f"。席{other}との両狼（仲間を救える）が{rescue:.1%}、"
                    f"席{t}との両狼（身内切りが可能）が{bus:.1%}。意図の確率ではない")
 
+    recurring = None
+    if deliberating.get() and pair and a.kind != "concede":
+        from .deliberation import repeated_cover
+        recurring = repeated_cover(view, speaker, a)
+        if recurring:
+            intent += "。" + recurring + "。一貫した推理か、継続的な擁護かを区別する"
+
     def result(status, why, delta=0.):
         return Assessment(number, speaker, t, other, status, why, interest or "直接の利害は不明", intent, delta)
 
+    if a.kind == "concede":
+        return Assessment(number, speaker, t, other, "撤回",
+                          f"提案者が#{a.reply_to}を取り下げた。元の案を支持材料から外す",
+                          "進行案を撤回", "撤回理由は断定しない", 0.)
     if revising.get() and (reason := revision.invalid(view, number, belief)):
         return result("失効", reason)
     # Compare original premises with today's active stories. Re-claiming a
@@ -160,7 +171,8 @@ def assess(view, belief, board, number, speech):
     # Never discount a verifiable terminal risk because of its messenger.
     interested = interest is not None and a.kind not in ("delay", "survive")
     if (pair and a.kind in ("preserve", "verify", "inspect")
-            and rescue > bus and gain < rescue-bus and left.value-right.value < WEAK_CASE):
+            and rescue > bus and gain < max(rescue-bus, WEAK_CASE if recurring else 0.)
+            and left.value-right.value < WEAK_CASE):
         return result("保留", "仲間を残す誘導とも整合する。発言から独立した優位がない")
     if interested and gain < WEAK_CASE:
         return result("保留", "利害が重なり、独立に確認できる利点が小さい")
@@ -171,8 +183,24 @@ def assess(view, belief, board, number, speech):
 
 def evaluate(view, belief, board, turns):
     latest = {e.actor: (n, e) for n, e in turns if e.actor != view.seat
-              and e.argument.kind not in ("question", "challenge")}
-    return tuple(assess(view, belief, board, n, e) for n, e in sorted(latest.values()))
+              and e.argument.kind not in ("question", "challenge", "defend")}
+    defended = {(e.actor, e.argument.reply_to): n for n, e in turns if e.argument.kind == "defend"}
+    rows = []
+    for n, e in sorted(latest.values()):
+        row = assess(view, belief, board, n, e)
+        reply = defended.get((e.actor, n))
+        if reply and e.argument.kind in ("verify", "inspect") and row.status != "失効":
+            # Assess the fallback on this listener's own board, with no
+            # information premium. The reply itself supplies no new evidence.
+            from .deliberation import fallback_margin
+            if fallback_margin(view, e.argument, board) < 0:
+                note = f"#{reply}の再反論を検討。判定が聞けないと別案が優位。"
+                row = replace(row, status="保留" if row.delta else row.status,
+                              reason=note+row.reason, delta=0.)
+            else:
+                row = replace(row, reason=f"#{reply}も確認。追加判定なしでも順番は劣らない。"+row.reason)
+        rows.append(row)
+    return tuple(rows)
 
 
 def priorities(rows):
@@ -189,6 +217,8 @@ def challenge(view, speech):
     a = speech.argument
     t, other = a.target, a.alternative
     stories = records(view.events)
+    if a.kind in ("defend", "concede"):
+        return None
     if a.kind == "inspect" and other not in (a.witness, a.probe):
         return f"席{a.witness}が席{a.probe}を占うのはどちらを吊ってもできるよ。席{t}を先にする理由は？"
     if planning.get() and a.kind in ("verify", "inspect"):

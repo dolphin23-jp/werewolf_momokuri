@@ -26,6 +26,8 @@ debating = ContextVar("phase47", default=False)
 
 judging = ContextVar("phase50", default=False)
 
+deliberating = ContextVar("phase60", default=False)
+
 planning = ContextVar("phase56", default=False)
 
 revising = ContextVar("phase53", default=False)

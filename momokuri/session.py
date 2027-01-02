@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import revising, judging, debating, coordinated, integrated, research
+from .version import deliberating, revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -69,6 +69,7 @@ class Session:
         self._reviewed_day = None
         self._debate_checked = None
         self._estimates = {}
+        self._cases = {}
         self._revisions = set()
         self._opening = False
         self._policy = policy.get()
@@ -244,6 +245,13 @@ class Session:
             message = propose_dialogue(v, initiate=False)
             if message is not None:
                 return converse(g, v.seat, message)
+        if deliberating.get() and views and g.minutes >= 60:
+            from .deliberation import challenged, answer
+            case = challenged(views[0])
+            if case and case[1].actor in order:
+                speaker = self._ai_view(case[1].actor)
+                a = answer(speaker, *case)
+                return g._say(speaker.seat, debate.render(speaker, a), argument=a)
         if address(g, order, opening=True, participant=self.human):
             self._opening = True
             return
@@ -257,7 +265,7 @@ class Session:
             if views:
                 seen = set()
                 for n, e in reversed(debate._turns(views[0])):
-                    if e.argument.kind in ("question", "challenge") or e.actor in seen:
+                    if e.argument.kind in ("question", "challenge", "defend") or e.actor in seen:
                         continue
                     seen.add(e.actor)
                     if e.actor not in order or (g.day, n) in self._revisions:
@@ -394,6 +402,11 @@ class Session:
                 if snapshot:
                     if actor in self._estimates:
                         revision_log["change"] = revision.compare(v, self._estimates[actor], snapshot)
+                    if deliberating.get():
+                        for row in revision_log["hypotheses"]:
+                            row["before"] = self._cases.get((actor, row["day"], row["number"]))
+                        for row in snapshot["cases"]:
+                            self._cases[actor, snapshot["day"], row["number"]] = row["before"]
                     self._estimates[actor] = snapshot
             self._decisions.append({
                 **({"revision": revision_log} if revision_log else {}),

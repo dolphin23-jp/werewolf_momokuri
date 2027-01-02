@@ -288,7 +288,7 @@ class Forecast:
                 if victim is not None:
                     attack = victim
 
-        guards, divinations = {}, {}
+        guards, divinations, redirects = {}, {}, {}
         depart, revive = False, None
         for seat in sorted(self.alive):
             role = self.roles[seat]
@@ -332,6 +332,12 @@ class Forecast:
                     safe = others - self.suspects.wolves - self.suspects.foxes
                     others = safe or others
                 claimed = others & self.signals.likely_targets
+                if (self.reply and self.reply.counter and self.day == self.start_day
+                        and actor in wolves and (cover := others.intersection(self.reply.watched))):
+                    # Public case only. The hunter cannot see the chosen attack.
+                    # Still consume the baseline guard draws so other actors
+                    # get the same random stream in both continuations.
+                    redirects[seat] = _pick(Random(self.scenario_seed + seat), cover)
                 if self.advanced and seat != actor:
                     prior = self.last_guard.get(seat)
                     if prior in others and rng.random() < .68:
@@ -362,6 +368,7 @@ class Forecast:
                     wait = self.advanced and self.day == 2 and not urgent
                     depart = not wait and not fox and (urgent or rng.random() < 0.35)
 
+        guards.update(redirects)
         report = resolve(
             self.roles, self.alive, self.day, self.rules, rng, attack=attack,
             divinations=divinations, guards=guards, revive=revive, depart=depart,

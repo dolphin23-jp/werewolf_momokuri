@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 57〜60　反論への返答と翌日の検証
+
+[局面別の試し方、発言と初票の照合、夜の対抗策](docs/phase60.md)
+
 ## Phase 54〜56　検証の代償と対抗策
 
 [残りの吊り回数、相手の利害、判定役襲撃の比較とプレイ手順](docs/phase56.md)

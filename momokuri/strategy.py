@@ -21,7 +21,7 @@ from .perspective import Perspective, perspective
 from .positions import targets_by_actor
 from .roles import Role
 from .continuation import Reply
-from .version import planning, revising, judging, advanced, integrated, legacy, modern
+from .version import deliberating, planning, revising, judging, advanced, integrated, legacy, modern
 from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
@@ -497,6 +497,11 @@ def decide(
     review = {} if revising.get() else None
     if revising.get() and kind is Move.VOTE and view.round == 1:
         review["snapshot"] = revision.snapshot(view, belief)
+        if deliberating.get():
+            from .deliberation import positions_at_vote, reconsidered, outcomes
+            review["snapshot"]["cases"] = positions_at_vote(view, belief)
+            review["hypotheses"] = list(reconsidered(view, belief))
+            review["followup"] = list(outcomes(view))
         if role in VILLAGE and (release := revision.vote_basis(view, view.seat, belief)):
             review["release"] = release + "。投票宣言にこだわらず再検討。"
             promise, declared = False, None
@@ -620,6 +625,18 @@ def decide(
             rows=[dict(target=t, **asdict(h.rows[t])) for t in targets],
             readers=[i for i, _ in reply.readers])
     deny = replace(reply, deny=True) if reply and reply.readers else None
+    execution = None
+    if (deliberating.get() and view.day >= 2 and kind in (Move.GUARD, Move.ATTACK)
+            and not (protocol or agreement is not None or attack)):
+        from .deliberation import tests
+        plans = list(tests(view, view.day))
+        watched = sorted({i for case in plans for i in case["readers"] if i in view.alive})
+        if watched and set(watched).intersection(targets):
+            execution = plans[0]["executed"]
+            reply = replace(Reply.public(view), watched=tuple(watched), deny=kind is Move.GUARD)
+            deny = replace(reply, counter=True)
+            review["night_plan"] = dict(watched=watched, executed=execution,
+                                       rows=[dict(target=t) for t in targets])
     stress = {t: [] for t in targets}
     # Double the paired sample on close calls. In the endgame fewer
     # actions remain, so spend up to one more doubling on the decision.
@@ -633,10 +650,12 @@ def decide(
             for target in targets:
                 trial = Forecast(view, roles, scenario_seed, suspects, signals)
                 trial.reply = reply
+                trial.executed = execution
                 results[target].append(trial.play(view, target))
                 if deny:
                     alternative = Forecast(view, roles, scenario_seed, suspects, signals)
                     alternative.reply = deny
+                    alternative.executed = execution
                     stress[target].append(alternative.play(view, target))
         best = max((results[t] for t in viable), key=lambda runs: runs.count(Preference.WIN))
         if len(best) >= budget or not any(_needs_more(best, results[t]) for t in viable):
@@ -647,7 +666,7 @@ def decide(
         paired.setstate(rng.getstate())
         original = _rank(results, priority, paired, plan=plan, declared=declared, avoid=avoid,
                          focus=focus, promise=promise)[0][0].target
-        summary = review["horizon"]
+        summary = review["horizon" if execution is None else "night_plan"]
         summary.update(normal=original, deals=len(results[targets[0]]))
         for row in summary["rows"]:
             t = row["target"]

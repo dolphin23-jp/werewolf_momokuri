@@ -6,7 +6,7 @@ from .claims import records
 from .events import Ballot, DialogueKind as K, Phase, Speech, View
 from .positions import pledge, positions
 from .roles import Role
-from .version import coordinated, audited, revising
+from .version import deliberating, coordinated, audited, revising
 
 
 @dataclass(frozen=True)
@@ -88,6 +88,12 @@ def _history(events, revision):
                 t = call.nomination
                 kept = cast[actor] == t
                 note = f"席{t}への宣言と初票が" + ("一致" if kept else "不一致")
+                if not kept and len(revision) > 2 and revision[2]:
+                    from .events import VoteReason, ReasonKind
+                    from .votes import intervention
+                    reason = VoteReason(ReasonKind.MISMATCH, e.day, 1, actor, cast[actor], t)
+                    if intervention(reason, events):
+                        continue
                 samples[e.day, actor, "consistency", None] = (1 if kept else -1, note)
             # Only explicit later adoption and the follower's ballot count.
             # A popular target alone says nothing about who led the vote.
@@ -164,7 +170,7 @@ def understand(view: View):
 def _understand(view, belief, board):
     """Reuse the exact two estimates already computed for this decision."""
     me = view.seat
-    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))), (audited.get(), coordinated.get()))
+    history = _history(tuple(e for e in view.events if isinstance(e, (Speech, Ballot))), (audited.get(), coordinated.get(), deliberating.get()))
     calls = positions(view.events, view.day)
     checks = _checks(view, belief)
     trust = belief.credibility()
