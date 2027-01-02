@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 87　戦術仮説の検証
+
+[情報公開・CO順・複数日進行・役職視点の縮小実験](docs/phase87.md)
+
 ## Phase 82〜86　局面研究室
 
 [自己対戦の実験結果・局面評価の使い方・再現手順](docs/phase86.md)
