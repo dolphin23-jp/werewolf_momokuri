@@ -8,8 +8,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from math import log2
 
-from . import judgment, deliberation
-from .version import judging, planning, deliberating
+from . import judgment, deliberation, persuasion
+from .version import judging, planning, deliberating, persuading
 from .claims import NAMES, records
 from .events import Argument, Ballot, Speech
 from .inference import infer
@@ -174,7 +174,12 @@ def choices(view):
     if deliberating.get() and (case := deliberation.challenged(view)) and case[1].actor == view.seat:
         ref, e = case
         a = e.argument
-        if deliberation.backup(view, ref, a):
+        if persuading.get():
+            objection = persuasion.addressed_objection(view, ref)[2]
+            backup = persuasion.argument_case(view, ref, a, objection)[0]
+        else:
+            backup = deliberation.backup(view, ref, a)
+        if backup:
             answers.append(Argument("defend", a.target, a.alternative, reply_to=ref))
         answers.append(Argument("concede", a.target, a.alternative, reply_to=ref))
     if len(turns) >= 5:
@@ -192,6 +197,8 @@ def choices(view):
     if (judging.get() and n and view.seat == view.participant and previous.actor != view.seat
             and judgment.challenge(view, previous)):
         options.append(Argument("challenge", *pair, reply_to=n))
+    if persuading.get() and n and view.seat == view.participant and previous.actor != view.seat:
+        options.extend(persuasion.objections(view, n, previous))
     return options + answers
 
 
@@ -213,6 +220,10 @@ def reasons(view, t, other, board, ref):
 
 
 def render(view, a):
+    if isinstance(a, persuasion.Objection):
+        return persuasion.question(a)
+    if persuading.get() and a.kind in ("defend", "concede"):
+        return persuasion.response(view, a)
     if a.kind in ("concede", "defend"):
         return deliberation.response_text(view, a)
     if a.kind == "challenge":
@@ -301,6 +312,8 @@ def _prefer(view, options, belief):
         best = max(map(score, eligible))
         feasible = [(judgment.speech_merit(view, a, board, audience), a)
                     for a in eligible if score(a) == best]
+        if persuading.get() and (directed := persuasion.select(view, feasible)):
+            return directed
         quality, chosen = max(feasible, key=lambda pair: (pair[0], merit(pair[1])))
         return chosen if quality > 0 else None
     return max(eligible, key=lambda a: (score(a), merit(a)))
@@ -349,10 +362,11 @@ def turn(view):
     belief = infer(view)
     if judging.get() and last.argument.kind not in ("challenge", "question", "defend", "concede"):
         objection = judgment.challenge(view, last)
-        if objection and view.seat not in (last.argument.target, last.argument.alternative):
+        personal = persuasion.personal_objection(view, last_number, last) if persuading.get() else None
+        if (personal or objection) and view.seat not in (last.argument.target, last.argument.alternative):
             assessment = judgment.assess(view, belief, routes(view, belief), last_number, last)
             if not assessment.delta:
-                return Argument("challenge", last.argument.target, last.argument.alternative, reply_to=last_number)
+                return personal or Argument("challenge", last.argument.target, last.argument.alternative, reply_to=last_number)
     chosen = _prefer(view, options, belief)
     if not chosen:
         return None
@@ -363,6 +377,12 @@ def turn(view):
 
 
 def statement(view, a):
+    if isinstance(a, persuasion.Address):
+        return persuasion.address_text(view, a, _statement(view, a))
+    return _statement(view, a)
+
+
+def _statement(view, a):
     turns = _turns(view)
     if a.kind in ("challenge", "defend", "concede"):
         return render(view, a)

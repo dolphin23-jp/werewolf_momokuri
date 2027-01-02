@@ -442,13 +442,25 @@ function argumentReview(d){
    '<p class="secret">利害　'+label(j.interest)+'<br>意図の仮説　'+label(j.intent)+'</p></div>';
  }).join('')+'<p>進行案の直接加点を外すと '+names[before]+'、実際の初票は '+names[d.target]+'。議論と先読みの結果は固定して比較しています。</p></details>';
 }
+function persuasionReview(review,seat){
+ const rows=(review.persuasion||[]).filter(p=>p.actor===seat);
+ if(!rows.length)return '';
+ const method={preserve:'能力役を残す',inspect:'占い先を指定する',verify:'霊能と照合する',delay:'狐勝ちを避ける',survive:'吊り余裕を比べる',pressure:'疑う根拠を示す',defend:'提案を維持する',concede:'提案を撤回する'};
+ return '<details class="persuasion"><summary>誰をどう説得しようとしたか</summary>'+
+ rows.map(p=>`<h3>${p.day}日目 #${p.number}　${names[p.listener]}へ</h3>
+ <p>注目した発言は #${p.ref}（${esc(p.focus)}）。<br>狙い　${esc(p.aim)}<br>選んだ対応　${method[p.kind]}</p>
+ ${p.cues.length?'<p>相手の考えを推測した手がかり<br>'+p.cues.map(c=>'#'+c.number+'　'+esc(c.basis)+(c.subject==null?'':'（'+names[c.subject]+'）')).join('<br>')+'</p>':''}
+ <p>発言直前に予想した相手の投票先<br>${names[p.target]} ${percent(p.vote)} ／ ${names[p.other]} ${percent(p.alternative)}<br>
+ 実際の初票　${names[p.actual]??'記録なし'}</p>`).join('')+
+ '<p>ほかの投票先は省略。発言後の初票だけでは、説得の効果は判定できません。</p></details>';
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
  ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
  ${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
- `<p class="secret">${habits[reviewSeat]}</p>`+
+ `<p class="secret">${habits[reviewSeat]}</p>`+persuasionReview(s.review,reviewSeat)+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
   const q=d.perspective;
@@ -538,7 +550,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -549,7 +561,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;
@@ -657,7 +669,10 @@ function responses(){
  }).join('');
 }
 function debateForm(){
- const rows=game.arguments.map((text,i)=>btn('argue:'+i,label(text),'wide light argument')).join('');
+ const issues=new Set(game.objections||[]);
+ const buttons=game.arguments.map((text,i)=>btn('argue:'+i,label(text),'wide light argument'));
+ const rows=(issues.size?'<h3>気になる前提を問い直す</h3>'+buttons.filter((_,i)=>issues.has(i)).join('')+'<h3>ほかの進行案・返答</h3>':'')+
+ buttons.filter((_,i)=>!issues.has(i)).join('');
  modal('進行を議論する','<p>発言したい案を選んでください。投票宣言や夜の依頼とは別に、理由を添えて二つの進行を比べます。</p>'+rows);
 }
 function askForm(i=null){

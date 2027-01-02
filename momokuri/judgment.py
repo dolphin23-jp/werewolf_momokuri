@@ -189,7 +189,25 @@ def evaluate(view, belief, board, turns):
     for n, e in sorted(latest.values()):
         row = assess(view, belief, board, n, e)
         reply = defended.get((e.actor, n))
-        if reply and e.argument.kind in ("verify", "inspect") and row.status != "失効":
+        if not reply or row.status == "失効":
+            rows.append(row)
+            continue
+        from .version import persuading
+        from .persuasion import Objection, independent_margin, conditional_board
+        objection = next((x.argument for k, x in reversed(turns) if n < k < reply
+                          and x.argument.kind == "challenge" and x.argument.reply_to == n), None)
+        if persuading.get() and isinstance(objection, Objection) and objection.concern in ("source", "honest"):
+            alternative = conditional_board(view, objection, belief)
+            mode = "申告の重みを外して" if objection.concern == "source" else "申告を真と仮定して"
+            note = f"#{reply}を席{objection.source}の{mode}再検討。"
+            if alternative is None:
+                row = replace(row, reason=note+"この仮定では評価できない。"+row.reason)
+            elif independent_margin(alternative, e.argument) < 0:
+                row = replace(row, status="保留" if row.delta else row.status,
+                              reason=note+"別案が優位。元の評価は"+row.reason, delta=0.)
+            else:
+                row = replace(row, reason=note+"順番は劣らない。"+row.reason)
+        elif e.argument.kind in ("verify", "inspect"):
             # Assess the fallback on this listener's own board, with no
             # information premium. The reply itself supplies no new evidence.
             from .deliberation import fallback_margin

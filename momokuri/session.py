@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import deliberating, revising, judging, debating, coordinated, integrated, research
+from .version import persuading, deliberating, revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -66,6 +66,7 @@ class Session:
         self._done = self._reacted = False
         self._decisions = []
         self._plans = []
+        self._predictions = []
         self._reviewed_day = None
         self._debate_checked = None
         self._estimates = {}
@@ -105,6 +106,9 @@ class Session:
             outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
+            if self._predictions:
+                from .persuasion import review as persuasion_review
+                review["persuasion"] = persuasion_review(view.events, self._predictions)
             if self._opening:
                 if self._policy:
                     review["endgame"] = {"policy": asdict(self._policy), "lines": list(self._lines)}
@@ -131,7 +135,11 @@ class Session:
 
         if self._debating and g.phase is Phase.DAY and self.human in g.alive:
             v = self._ai_view(self.human)
-            state["arguments"] = [debate.render(v, a) for a in debate.choices(v)]
+            options = debate.choices(v)
+            state["arguments"] = [debate.render(v, a) for a in options]
+            if persuading.get():
+                from .persuasion import Objection
+                state["objections"] = [i for i, a in enumerate(options) if isinstance(a, Objection)]
         if self._coordinated:
             state["commitments"] = ledger(view.events, view.day).summary()
             if review is not None:
@@ -234,6 +242,13 @@ class Session:
         view = self.game.view(actor)
         return replace(view, participant=self.human) if self.human is not None else view
 
+    def _argument(self, view, a, text):
+        if persuading.get():
+            from .persuasion import describe
+            if prediction := describe(view, a):
+                self._predictions.append(prediction)
+        return self.game._say(view.seat, text, argument=a)
+
     def _discussion(self):
         g = self.game
         if self._done:
@@ -251,7 +266,7 @@ class Session:
             if case and case[1].actor in order:
                 speaker = self._ai_view(case[1].actor)
                 a = answer(speaker, *case)
-                return g._say(speaker.seat, debate.render(speaker, a), argument=a)
+                return self._argument(speaker, a, debate.render(speaker, a))
         if address(g, order, opening=True, participant=self.human):
             self._opening = True
             return
@@ -276,8 +291,11 @@ class Session:
                         prefix = f"#{n}の前提を見直す。{reason}。"
                         alternative = debate.reconsider(speaker, n, e.argument)
                         if alternative:
-                            return g._say(e.actor, prefix + "改めて、" + debate.render(speaker, alternative),
-                                          argument=alternative)
+                            from .persuasion import Address, address_text
+                            text = debate.render(speaker, alternative)
+                            if isinstance(alternative, Address):
+                                text = address_text(speaker, alternative, text)
+                            return self._argument(speaker, alternative, prefix + "改めて、" + text)
                         return g.speak(e.actor, prefix + "元の案は保留にする。")
         if not self._reacted and g.minutes >= 120:
             for v in views:
@@ -315,7 +333,7 @@ class Session:
                 for v in speakers:
                     a = debate.turn(v)
                     if a:
-                        return g._say(v.seat, debate.statement(v, a), argument=a)
+                        return self._argument(v, a, debate.statement(v, a))
                 if any(e.argument for e in speeches):
                     self._debate_checked = key
         for v in views:

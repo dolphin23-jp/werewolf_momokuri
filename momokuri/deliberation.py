@@ -122,11 +122,18 @@ def answer(view, n, e):
     from .inference import infer
     from .ballot import VILLAGE
     a = e.argument
-    keep = bool(backup(view, n, a))
+    from .version import persuading
+    from .persuasion import addressed_objection, argument_case, independent_margin, conditional_board
+    issue = addressed_objection(view, n) if persuading.get() else None
+    keep = bool(argument_case(view, n, a, issue[2])[0] if issue else backup(view, n, a))
     if keep and dict(view.known_roles)[view.seat] in VILLAGE:
         b = infer(view)
-        board = routes(view, b)
-        keep = not revision.invalid(view, n, b) and fallback_margin(view, a, board) >= 0
+        if issue and issue[2].concern in ("source", "honest"):
+            board = conditional_board(view, issue[2], b)
+            keep = board is not None and independent_margin(board, a) >= 0
+        else:
+            keep = fallback_margin(view, a, routes(view, b)) >= 0
+        keep = keep and not revision.invalid(view, n, b)
     return Argument("defend" if keep else "concede", a.target, a.alternative, reply_to=n)
 
 
