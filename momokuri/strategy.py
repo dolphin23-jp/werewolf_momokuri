@@ -2,11 +2,12 @@
 
 from collections import Counter
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, asdict, replace
 from enum import StrEnum, auto
 from math import sqrt
 from random import Random
 
+from . import debate, judgment, revision
 from ._forecast import Forecast, Signals, Suspects
 from ._tactics import FoxPlan, fox_plan
 from ._wolf import accused_partner, staged_votes
@@ -17,14 +18,17 @@ from .intents import IntentRead
 from .lines import LineRead
 from .outcome import Preference
 from .perspective import Perspective, perspective
+from .positions import targets_by_actor
 from .roles import Role
-from .version import advanced, legacy, modern
+from .continuation import Reply
+from .version import deliberating, planning, revising, judging, advanced, integrated, legacy, modern
+from .relationships import Reading, _understand, recommendations
 from ._rally import accepted_request, rally
 from ._hunt import hunt
 from ._counterplay import raid
 from ._council import council
 from .discovery import TOWN
-from .ballot import declarations, definite, firm, remember, VILLAGE
+from .ballot import declarations, definite, firm, guide, remember, VILLAGE
 from .events import VoteMemory
 from .social import coalition, temperament, STYLES
 
@@ -76,6 +80,11 @@ class Decision:
     perspective: Perspective | None = None
     adjustments: tuple[Adjustment, ...] = ()
     memory: VoteMemory | None = None
+    readings: tuple[Reading, ...] = ()
+    pledged: bool = False
+    judgments: tuple[judgment.Assessment, ...] = ()
+    without_argument_weight: int | None = None
+    review: dict | None = None
 
     @property
     def target(self) -> int | None:
@@ -105,8 +114,7 @@ def _options(view: View, role: Role) -> tuple[Move, list[int | None]] | None:
 
 def _personal_vote(view, role, belief, others):
     """Exploit an open invitation to coordinate without access to submitted votes."""
-    calls = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
-             and e.day == view.day and e.nomination is not None}
+    calls = targets_by_actor(view.events, view.day)
     if not calls:
         return frozenset()
     if role is Role.SLAVE:
@@ -308,6 +316,10 @@ def _priorities(
     return result, tuple(adjustments)
 
 
+class _Branches(list):
+    """Normal deals followed by counterplay on the very same deals."""
+
+
 def _close(
     a: list[Preference | None], b: list[Preference | None], preference: Preference,
     *, errors: float = 1.0,
@@ -323,6 +335,14 @@ def _close(
         return True
     if not wins or not other:
         return False
+    if isinstance(a, _Branches):
+        deals = n // 2
+        if deals <= 1:
+            return False
+        diff = [int(x is preference) - int(y is preference) for x, y in zip(a, b)]
+        squares = sum((x+y)**2 for x, y in zip(diff[:deals], diff[deals:]))
+        gap = abs(wins-other)
+        return gap <= errors * sqrt(max(0, (deals*squares-gap*gap)/(deals-1)))
     changed = sum((x is preference) != (y is preference) for x, y in zip(a, b))
     gap = abs(wins - other)
     return gap <= errors * sqrt(max(0, (n * changed - gap * gap) / (n - 1)))
@@ -443,7 +463,10 @@ def decide(
     trust = belief.credibility()
     risks = belief.execution_risks() if kind is Move.VOTE else {}
     plan = None
-    if risks and role not in (Role.FOX, Role.BAT):
+    advice = guide(view, belief, risks) if risks and integrated.get() else None
+    if advice:
+        plan = advice.plan
+    elif risks and role not in (Role.FOX, Role.BAT):
         plan = fox_plan(belief, voter=view.seat, risks=risks)
     signals = Signals.from_view(view)
     power_trust = {i: score for i, score in trust.items() if i in signals.powers}
@@ -460,7 +483,7 @@ def decide(
     certain = frozenset()
     promise = False
     if modern.get() and kind is Move.VOTE:
-        certain = definite(view, belief, risks, plan)
+        certain = advice.certain if advice else definite(view, belief, risks, plan)
         if certain:
             focus = certain
         if declared is not None:
@@ -468,9 +491,53 @@ def decide(
             promise = (speech is not None and firm(speech)
                        and not (role in VILLAGE and not belief.possible_roles(declared) & {Role.WOLF, Role.FOX})
                        and not (role in (Role.WOLF, Role.SPY) and dict(view.known_roles).get(declared) is Role.WOLF))
+    pledged = bool(advice and view.seat in signals.promises)
+    if advice and not pledged and role in VILLAGE:
+        declared = None
+    review = {} if revising.get() else None
+    if revising.get() and kind is Move.VOTE and view.round == 1:
+        review["snapshot"] = revision.snapshot(view, belief)
+        if deliberating.get():
+            from .deliberation import positions_at_vote, reconsidered, outcomes
+            review["snapshot"]["cases"] = positions_at_vote(view, belief)
+            review["hypotheses"] = list(reconsidered(view, belief))
+            review["followup"] = list(outcomes(view))
+        if role in VILLAGE and (release := revision.vote_basis(view, view.seat, belief)):
+            review["release"] = release + "。投票宣言にこだわらず再検討。"
+            promise, declared = False, None
     board = perspective(view)
+    readings = _understand(view, belief, board) if advice else ()
     priority, adjustments = _priorities(
         view, role, belief, kind, targets, risks, plan, power_trust, board, declared)
+    rows, changes = (), {}
+    if readings and role in VILLAGE and view.round == 1 and not (plan or certain or advice.joint is not None):
+        if judging.get() and (turns := debate._turns(view)):
+            rows = judgment.evaluate(view, belief, debate.routes(view, belief), turns)
+            changes = judgment.priorities(rows)
+            if revising.get():
+                review["premises"] = {str(row.number): [asdict(b) for b in revision.trace(view, row.number)]
+                                      for row in rows}
+        else:
+            changes = debate.adjustment(view, belief)
+        for target, amount in changes.items():
+            priority[target] += amount
+            adjustments += (Adjustment(target, "debate", amount,
+                f"議論で示された進行を自分の内訳で再評価。席{target}を先にする利点 {amount:+.3f}。"),)
+        advisers = readings
+        if revising.get():
+            advisers = [r for r in readings if not r.committed or not revision.vote_basis(view, r.other, belief)]
+        from .version import skeptical
+        if skeptical.get():
+            from .motivation import read
+            # A public pledge with a competing explanation is not an
+            # independent recommendation. Do not penalise its target either.
+            advisers = [r for r in advisers if not r.committed or
+                        not ((scenario := read(view.events, view.day, r.other)) and scenario.uncertain)]
+        for target, amount in recommendations(advisers).items():
+            if target in targets and amount:
+                priority[target] += amount
+                adjustments += (Adjustment(target, "social", amount,
+                    f"席{target}を推す人の根拠や過去の行動を考慮。僅差の優先度 {amount:+.3f}。"),)
     counter = rally(view) if advanced.get() and kind is Move.VOTE and not plan else None
     if counter and risks[counter.target].fox_win < .30:
         focus = frozenset({counter.target})
@@ -508,20 +575,32 @@ def decide(
             f"護衛指定から襲撃先を{candidates}人比較。席{victim}が守られる内訳は{total}通り中{covered}通り。"),)
     protocol = None
     if role in TOWN and (joint := council(view)):
-        if kind is Move.VOTE and view.round == 1 and joint.target in targets:
+        if kind is Move.VOTE and view.round == 1 and (advice.joint if advice else joint.target) in targets:
             protocol = frozenset({joint.target})
             plan = None
             certain = frozenset()
-        elif kind is Move.GUARD and (guard := dict(joint.guards).get(view.seat)) in targets:
-            protocol = frozenset({guard})
-        elif kind is Move.DIVINE and view.seat in dict(joint.inspections):
-            protocol = frozenset({dict(joint.inspections)[view.seat]})
-        elif kind is Move.DIVINE and joint.scan and joint.scan[0] == view.seat:
-            protocol = frozenset({joint.scan[1]})
-        elif kind is Move.DIVINE and 0 in targets and joint.testers:
-            protocol = frozenset({0}) if view.seat in joint.testers else frozenset(targets) - {0}
+        elif kind in (Move.DIVINE, Move.GUARD):
+            protocol = joint.night_targets(role, view.seat, targets)
         if protocol:
             focus = protocol
+    agreement = None
+    if integrated.get() and not protocol and kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
+        from .dialogue import requested_target
+        agreement = requested_target(view, Ability(kind.value))
+        if (revising.get() and agreement in targets and focus and agreement not in focus
+                and kind in (Move.GUARD, Move.DIVINE)):
+            review["release"] = f"席{agreement}への約束を再検討。" + (
+                "護衛しても襲撃死を防げない。" if kind is Move.GUARD else "判定済みで呪殺の可能性もない。")
+            agreement = None
+        if agreement is not None and agreement in targets:
+            focus = frozenset({agreement})
+            adjustments += (Adjustment(agreement, "agreement", 0,
+                f"昼に引き受けた席{agreement}への能力行使を優先。"),)
+    if kind is Move.DIVINE and not protocol and agreement is None:
+        for target, amount in debate.night_adjustment(view, belief).items():
+            priority[target] += amount
+            adjustments += (Adjustment(target, "debate", amount,
+                f"昼の進行案が成立。席{target}の判定で得られる情報を考慮。"),)
     suspects = Suspects(
         frozenset(i for i in view.alive if belief.probability({i: Role.WOLF}) >= 0.8),
         frozenset(i for i in view.alive if belief.probability({i: Role.FOX}) >= 0.8),
@@ -530,6 +609,42 @@ def decide(
     rng = Random(f"{seed}:{view.seat}:{view.day}:{view.round}:{kind.value}")
     results = {t: [] for t in targets}
     viable = [t for t in targets if (not focus or t in focus) and (avoid is None or t != avoid)]
+    reply = None
+    if planning.get() and kind is Move.VOTE and view.round == 1:
+        h = belief.horizon
+        reply = Reply.public(view)
+        if role in VILLAGE and not (plan or protocol or certain):
+            for t in targets:
+                row = h.rows[t]
+                # Fox wins already carry their own penalty.
+                value = row.win - (row.danger - risks[t].fox_win)
+                priority[t] += value
+                if abs(value) > 1e-8:
+                    adjustments += (Adjustment(t, "horizon", value,
+                        f"席{t}処刑で村勝ち{row.win:.0%}、村敗北{row.loss:.0%}。"
+                        f"夜にさらに人間一人を失うと追加で{row.overnight:.0%}が村敗北。"),)
+            # A pledge is not worth an immediate certain loss.
+            safe = [t for t in viable if h.rows[t].loss < 1-1e-10]
+            if safe and len(safe) < len(viable):
+                viable = safe
+                focus = frozenset(safe)
+        review["horizon"] = dict(slots=h.slots, tight=h.tight,
+            rows=[dict(target=t, **asdict(h.rows[t])) for t in targets],
+            readers=[i for i, _ in reply.readers])
+    deny = replace(reply, deny=True) if reply and reply.readers else None
+    execution = None
+    if (deliberating.get() and view.day >= 2 and kind in (Move.GUARD, Move.ATTACK)
+            and not (protocol or agreement is not None or attack)):
+        from .deliberation import tests
+        plans = list(tests(view, view.day))
+        watched = sorted({i for case in plans for i in case["readers"] if i in view.alive})
+        if watched and set(watched).intersection(targets):
+            execution = plans[0]["executed"]
+            reply = replace(Reply.public(view), watched=tuple(watched), deny=kind is Move.GUARD)
+            deny = replace(reply, counter=True)
+            review["night_plan"] = dict(watched=watched, executed=execution,
+                                       rows=[dict(target=t) for t in targets])
+    stress = {t: [] for t in targets}
     # Double the paired sample on close calls. In the endgame fewer
     # actions remain, so spend up to one more doubling on the decision.
     budget = 4 * samples if len(view.alive) <= 5 else 2 * samples
@@ -540,15 +655,60 @@ def decide(
             # Replay the same deal and random stream for each alternative.
             scenario_seed = rng.getrandbits(64)
             for target in targets:
-                outcome = Forecast(view, roles, scenario_seed, suspects, signals).play(view, target)
-                results[target].append(outcome)
+                trial = Forecast(view, roles, scenario_seed, suspects, signals)
+                trial.reply = reply
+                trial.executed = execution
+                results[target].append(trial.play(view, target))
+                if deny:
+                    alternative = Forecast(view, roles, scenario_seed, suspects, signals)
+                    alternative.reply = deny
+                    alternative.executed = execution
+                    stress[target].append(alternative.play(view, target))
         best = max((results[t] for t in viable), key=lambda runs: runs.count(Preference.WIN))
         if len(best) >= budget or not any(_needs_more(best, results[t]) for t in viable):
             break
         batch = len(best)
+    if deny:
+        paired = Random(0)
+        paired.setstate(rng.getstate())
+        original = _rank(results, priority, paired, plan=plan, declared=declared, avoid=avoid,
+                         focus=focus, promise=promise)[0][0].target
+        summary = review["horizon" if execution is None else "night_plan"]
+        summary.update(normal=original, deals=len(results[targets[0]]))
+        for row in summary["rows"]:
+            t = row["target"]
+            row.update(normal=results[t].count(Preference.WIN), denial=stress[t].count(Preference.WIN))
+            # Equal stress-test weight; these are paired branches, not extra deals.
+            results[t] = _Branches(results[t] + stress[t])
+    # Isolate only the direct priority effect. Both rankings see exactly
+    # the same discussion, legal set, simulations and random tie-break.
+    baseline = None
+    if rows:
+        paired = Random(0)
+        paired.setstate(rng.getstate())
+        neutral = {t: value - changes.get(t, 0.) for t, value in priority.items()}
+        baseline = _rank(results, neutral, paired, plan=plan, declared=declared, avoid=avoid,
+                         focus=focus, promise=promise)[0][0].target
     ranking, criterion = _rank(results, priority, rng, plan=plan if view.round == 1 else None,
                                declared=declared, avoid=avoid, focus=focus, promise=promise)
+    if revising.get() and kind is Move.DIVINE and view.day >= 2 and not protocol and agreement is None:
+        # Require at least the same simulated outcomes and no sacrifice
+        # of fox detection. Information is a separate selection rule.
+        prior = ranking[0]
+        tests = revision.experiments(view, belief, viable)
+        if tests:
+            choices = [o for o in ranking if o.target in tests
+                       and o.win >= prior.win and o.draw >= prior.draw and o.team >= prior.team
+                       and belief.probability({o.target: Role.FOX}) >= belief.probability({prior.target: Role.FOX})]
+            best = max(choices, key=lambda o: tests[o.target]["bits"], default=prior)
+            if tests.get(best.target, {}).get("bits", 0.) > tests.get(prior.target, {}).get("bits", 0.) + 1e-9:
+                ranking = (best, *(o for o in ranking if o != best))
+                criterion = "test_story"
+            review["experiment"] = dict(original=prior.target, selected=ranking[0].target,
+                                         alternatives=list(tests.values()))
     memory = None
+    if agreement is not None:
+        criterion = "agreement"
     if attack:
         criterion = "counter_raid"
     if protocol:
@@ -564,4 +724,4 @@ def decide(
         memory = remember(view, ranking[0].target, criterion, ranking, avoid, plan)
     return Decision(kind, ranking, len(results[targets[0]]), belief.count, criterion,
                     tuple(sorted(risks.items())), tuple(sorted(trust.items())), plan, belief.intents,
-                    belief.lines, board, adjustments, memory)
+                    belief.lines, board, adjustments, memory, readings, pledged, rows, baseline, review)

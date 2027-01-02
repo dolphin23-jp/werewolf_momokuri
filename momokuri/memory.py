@@ -5,6 +5,8 @@ from functools import lru_cache
 
 from .events import Ballot, Phase, Speech, View
 from .inference import infer
+from .positions import positions
+from .version import coordinated, audited
 
 
 @dataclass(frozen=True)
@@ -25,7 +27,7 @@ class Memory:
 
 
 @lru_cache(maxsize=128)
-def _outlook(snapshot: View) -> Outlook:
+def _outlook(snapshot: View, revision: tuple[bool, bool]) -> Outlook:
     # Cache only summaries, never a pool of large weighted roster masks.
     belief = infer(snapshot)
     others = sorted(snapshot.alive - {snapshot.seat})
@@ -34,6 +36,11 @@ def _outlook(snapshot: View) -> Outlook:
 
 
 def statements(view: View) -> tuple[Speech, ...]:
+    if coordinated.get():
+        own = [e for e in view.events if isinstance(e, Speech) and e.actor == view.seat]
+        active = {day: positions(view.events, day).get(view.seat) for day in {e.day for e in own}}
+        return tuple(e if active[e.day] == e else replace(e, nomination=None)
+                     for e in own if e.trust is not None or active[e.day] == e)
     return tuple(e for e in view.events if isinstance(e, Speech) and e.actor == view.seat
                  and (e.nomination is not None or e.trust is not None))
 
@@ -61,7 +68,7 @@ def recall(view: View) -> Memory:
                 events=view.events[:n], private=tuple(a for a in view.private if a.night < event.day),
                 minutes=0, round=1, own_vote=None, requested_silence=False,
             )
-            outlooks.append(_outlook(snapshot))
+            outlooks.append(_outlook(snapshot, (audited.get(), coordinated.get())))
     return Memory(tuple((e.day, e.nomination) for e in spoken if e.nomination is not None),
                   tuple((e.day, e.trust) for e in spoken if e.trust is not None),
                   tuple(votes), tuple(outlooks))

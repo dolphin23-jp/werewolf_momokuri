@@ -1,0 +1,270 @@
+{
+  "retained": {
+    "5": {
+      "1": 0.4,
+      "2": 0.55,
+      "3": 0.6666666666666667,
+      "4": 0.75,
+      "5": 0.8
+    },
+    "7": {
+      "1": 0.2857142857142857,
+      "2": 0.5238095238095238,
+      "3": 0.6666666666666667,
+      "4": 0.75,
+      "5": 0.8,
+      "6": 0.8333333333333334,
+      "7": 0.8571428571428572
+    }
+  },
+  "successful_imitation": {
+    "3": {
+      "name/reveal": 0.3333333333333333,
+      "reveal/name": 1.0
+    },
+    "6": {
+      "name/reveal": 0.16666666666666666,
+      "reveal/name": 1.0
+    }
+  },
+  "plans": {
+    "claim,claim": {
+      "source": "enumerated",
+      "wolf": {
+        "pp_or_worse": 0.0,
+        "seer_survives": 0.666667,
+        "wolves_left": 1.0
+      },
+      "madman": {
+        "pp_or_worse": 0.0,
+        "seer_survives": 0.6,
+        "wolves_left": 2.0
+      }
+    },
+    "claim,other": {
+      "source": "enumerated",
+      "wolf": {
+        "pp_or_worse": 0.208333,
+        "seer_survives": 0.541667,
+        "wolves_left": 1.333333
+      },
+      "madman": {
+        "pp_or_worse": 0.333333,
+        "seer_survives": 0.466667,
+        "wolves_left": 1.666667
+      }
+    },
+    "other,claim": {
+      "source": "enumerated",
+      "wolf": {
+        "pp_or_worse": 0.214286,
+        "seer_survives": 0.535714,
+        "wolves_left": 1.357143
+      },
+      "madman": {
+        "pp_or_worse": 0.357143,
+        "seer_survives": 0.457143,
+        "wolves_left": 1.714286
+      }
+    },
+    "other,other": {
+      "source": "enumerated",
+      "wolf": {
+        "pp_or_worse": 0.228571,
+        "seer_survives": 0.385714,
+        "wolves_left": 1.685714
+      },
+      "madman": {
+        "pp_or_worse": 0.428571,
+        "seer_survives": 0.337143,
+        "wolves_left": 1.371429
+      }
+    }
+  },
+  "compatible": {
+    "1": {
+      "public": [
+        [
+          [],
+          false
+        ],
+        [
+          [],
+          true
+        ],
+        [
+          [
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "self"
+          ],
+          true
+        ],
+        [
+          [
+            "rival"
+          ],
+          false
+        ],
+        [
+          [
+            "reader"
+          ],
+          true
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "self": [
+        [
+          [
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "self"
+          ],
+          true
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "self/rival": [],
+      "reader": [
+        [
+          [
+            "reader"
+          ],
+          true
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "reader/rival": []
+    },
+    "2": {
+      "public": [
+        [
+          [],
+          false
+        ],
+        [
+          [],
+          true
+        ],
+        [
+          [
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "self"
+          ],
+          true
+        ],
+        [
+          [
+            "rival"
+          ],
+          false
+        ],
+        [
+          [
+            "rival",
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "reader"
+          ],
+          true
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "self": [
+        [
+          [
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "self"
+          ],
+          true
+        ],
+        [
+          [
+            "rival",
+            "self"
+          ],
+          false
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "self/rival": [
+        [
+          [
+            "rival",
+            "self"
+          ],
+          false
+        ]
+      ],
+      "reader": [
+        [
+          [
+            "reader"
+          ],
+          true
+        ],
+        [
+          [
+            "reader",
+            "self"
+          ],
+          true
+        ]
+      ],
+      "reader/rival": []
+    }
+  }
+}

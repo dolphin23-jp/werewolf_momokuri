@@ -10,8 +10,9 @@ from ._exchange import (
 from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
-from .version import advanced, legacy, modern
-from .ballot import shortlist, rationale
+from .positions import ledger, positions
+from .version import skeptical, deliberating, coordinated, audited, advanced, integrated, legacy, modern
+from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
 from .inference import infer
@@ -33,6 +34,10 @@ def _reason(view, actor, target):
     if target == 0 and view.variant != "B" and any(
             isinstance(e, Dawn) and e.day == 2 and 0 not in e.missing for e in view.events):
         return "初夜は護衛できないのに、襲撃先の席0が生きてたよね。狐を疑ってる。"
+    if deliberating.get():
+        from .deliberation import citation
+        if detail := citation(view, target):
+            return detail
     witnesses = black_reports(view.events).get(target, set())
     if actor in witnesses:
         return f"占いで席{target}に●を出したからだよ。"
@@ -88,6 +93,11 @@ def _render(view, msg):
         raise ValueError("席番号は0から9で指定してください。")
     if to is not None and (to == actor or to not in view.alive):
         raise ValueError("相手はほかの生存者を選んでください。")
+    if kind is K.WITHDRAW:
+        if (not coordinated.get() or any(x is not None for x in (to, target, number))
+                or actor not in dict(ledger(view.events, view.day).votes)):
+            raise ValueError("撤回できる投票宣言がありません。")
+        return "投票宣言を撤回します。", None
     if kind in REPLIES or (kind in OPINIONS and number is not None):
         source = dict(pending(view)).get(number) if type(number) is int else None
         if source is None or msg != latest_reply(view, kind, target, number):
@@ -98,6 +108,10 @@ def _render(view, msg):
             return lead + _opinion_text(view, kind, target), None
         if kind is K.ANSWER:
             if target is None:
+                if deliberating.get() and request is K.WHY:
+                    from .deliberation import explain
+                    if detail := explain(view, actor):
+                        return lead + detail, None
                 if request is K.BALLOT:
                     return lead + _ballot_answer(view, source.dialogue.target), None
                 if request is K.OPINION:
@@ -114,6 +128,10 @@ def _render(view, msg):
                 raise ValueError("回答拒否では対象を指定できません。")
             return lead + "今は答えを伏せておくよ。", None
         if kind is K.DISSENT:
+            if skeptical.get() and request is K.VOTE:
+                from .motivation import request_concern
+                if doubt := request_concern(view.events, view.day, to, target):
+                    return lead + "今は票を合わせないよ。" + doubt, None
             return lead + "その案には反対だよ。" + _objection(view, request, target), None
         if kind is K.COUNTER:
             if target not in view.alive or target == actor:
@@ -180,6 +198,10 @@ def converse(game: Game, actor: int, message: str | Dialogue) -> None:
     if not isinstance(message, Dialogue):
         raise ValueError("発言の形式を確認してください。")
     text, nomination = _render(view, message)
+    # The AI's explicit fox-and-vote line includes a nomination. A human
+    # reporting only a fox suspicion has not made that second statement.
+    if audited.get() and raw is not None and message.kind is K.FOX:
+        nomination = None
     trust = None
     if message.kind is K.SUPPORT and message.target in active_claims(view.events):
         trust = message.target
@@ -193,6 +215,8 @@ def requested_target(view: View, ability: Ability) -> int | None:
     kind = {Ability.DIVINE: K.DIVINE, Ability.GUARD: K.GUARD, Ability.REVIVE: K.REVIVE}.get(ability)
     if kind is None or dict(view.known_roles).get(view.seat) is not POWERS[kind][0]:
         return None
+    if coordinated.get():
+        return _commitments(view, kind).get(view.seat)
     today = speeches(view.events, view.day)
     for i in range(len(today) - 1, -1, -1):
         e = today[i]
@@ -238,6 +262,11 @@ def _outside_opinions(view, target, requester, choices):
             continue
         if any(c.target == target for c in reports.get(speaker, ())):
             continue
+        if skeptical.get():
+            from .motivation import read
+            r = read(view.events, view.day, speaker)
+            if r and r.conflict:
+                continue
         votes += sign
     return 0.06 * max(-2, min(2, votes))
 
@@ -259,6 +288,11 @@ def _respond(view, number, speech, choices):
                 candidate = plan.target
         if candidate is None and modern.get() and msg.kind is K.ASK:
             candidate = shortlist(view, infer(view))
+        if deliberating.get() and msg.kind is K.WHY:
+            from .deliberation import latest
+            case = latest(view.events, view.day).get(actor)
+            if case and (candidate is None or candidate == case[1].argument.target):
+                return reply(number, speech, K.ANSWER)
         if candidate is None and msg.kind is K.WHY:
             return reply(number, speech, K.REFUSE)
         return reply(number, speech, K.ANSWER, candidate)
@@ -272,6 +306,10 @@ def _respond(view, number, speech, choices):
         joint = council(view)
         if joint and msg.kind is K.GUARD:
             agree = dict(joint.guards).get(actor) == target
+        elif integrated.get() and joint and msg.kind is K.DIVINE and actor in dict(joint.inspections):
+            agree = dict(joint.inspections)[actor] == target
+        elif integrated.get() and joint and msg.kind is K.DIVINE and joint.scan and joint.scan[0] == actor:
+            agree = joint.scan[1] == target
         elif joint and msg.kind is K.DIVINE and joint.testers:
             agree = actor in joint.testers and target == 0
         elif actor in prior:
@@ -283,11 +321,22 @@ def _respond(view, number, speech, choices):
     else:
         role = dict(view.known_roles)[actor]
         pack = {i for i, card in view.known_roles if card is Role.WOLF}
+        advice = (guide(view, infer(view)) if integrated.get() and role in VILLAGE
+                  and msg.kind is K.VOTE else None)
         if msg.kind is K.PP:
             agree = (role in (Role.WOLF, Role.MADMAN) and target not in pack
                      and len(view.alive) <= 5 and (speech.actor in pack or
                      infer(view).probability({speech.actor: Role.WOLF if role is Role.MADMAN
                                               else Role.MADMAN}) >= 0.35))
+        elif advice and not advice.accepts(target):
+            # Counter only from a published result. A private discovery can
+            # veto assent but must not be rendered as a public accusation.
+            alternative = choices.get(actor)
+            if (alternative is not None and advice.accepts(alternative)
+                    and actor in black_reports(view.events).get(alternative, ())
+                    and infer(view).execution_risks()[alternative].fox_win < .30):
+                return reply(number, speech, K.COUNTER, alternative)
+            agree = False
         elif target in pack:
             agree = False
         elif advanced.get() and any(c.role is Role.SEER and c.target == target and c.is_wolf is False
@@ -314,10 +363,21 @@ def _respond(view, number, speech, choices):
             else:
                 nudge = _outside_opinions(view, target, speech.actor, choices)
                 agree = risk < 0.30 and belief.hostility(target) + nudge >= 0.50
+                if (skeptical.get() and agree and advice and not advice.certain
+                        and advice.joint is None and not advice.plan):
+                    from .motivation import request_concern
+                    if request_concern(view.events, view.day, speech.actor, target):
+                        # Can I justify this commitment without the requester's
+                        # report or the support they may have mobilised?
+                        independent = infer(view, omit_testimony=speech.actor)
+                        agree = (independent.hostility(target) >= .5
+                                 and independent.execution_risks()[target].fox_win < .30)
     return reply(number, speech, K.AGREE if agree else K.DISSENT)
 
 
 def _commitments(view, kind):
+    if coordinated.get():
+        return ledger(view.events, view.day).orders(kind, view.alive)
     today = speeches(view.events, view.day)
     active = {}
     for e in today:
@@ -409,7 +469,8 @@ def propose_dialogue(view: View, *, initiate: bool = False, seed: int = 0) -> Di
     if not waiting and not initiate:
         return None
     today = speeches(view.events, view.day)
-    choices = {e.actor: e.nomination for e in today if e.nomination is not None}
+    choices = ({i: e.nomination for i, e in positions(today, view.day).items()}
+               if coordinated.get() else {e.actor: e.nomination for e in today if e.nomination is not None})
     if waiting:
         return _respond(view, *waiting[0], choices)
     starts = [e for e in today if e.dialogue and e.dialogue.reply_to is None
@@ -465,6 +526,9 @@ def _ballot_answer(view, subject):
     history = speeches(view.events, day)
     announced = next((e.nomination for e in reversed(history)
                       if e.actor == actor and e.nomination is not None), None)
+    if coordinated.get():
+        call = positions(history, day).get(actor)
+        announced = call.nomination if call else None
     note = next((m for m in reversed(view.vote_memory)
                  if m.day == day and m.target == target), None)
     if note:
@@ -495,6 +559,9 @@ def _probe(view, choices, excluded, seed=0):
             for i in others:
                 nominees = [e.nomination for e in speeches(view.events, view.day-1)
                             if e.actor == i and e.nomination is not None]
+                if coordinated.get():
+                    call = positions(view.events, view.day-1).get(i)
+                    nominees = [call.nomination] if call else []
                 if i in last[-1] and (last[0][i] != last[-1][i] or
                                       (nominees and nominees[-1] != last[-1][i])):
                     return Dialogue(K.BALLOT, i)

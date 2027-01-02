@@ -3,6 +3,7 @@
 from dataclasses import asdict, replace
 from random import Random
 
+from . import motivation, debate, judgment, revision
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
@@ -16,7 +17,8 @@ from .game import Game
 from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
-from .version import research
+from .positions import ledger
+from .version import learning, skeptical, persuading, deliberating, revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -24,7 +26,10 @@ from .voices import voice
 
 
 def _event(item):
-    return {"type": type(item).__name__.lower(), **asdict(item)}
+    data = {"type": type(item).__name__.lower(), **asdict(item)}
+    if isinstance(item, Speech) and item.argument is None:
+        data.pop("argument")  # Preserve old public checksums.
+    return data
 
 
 def public_log(events, human):
@@ -61,10 +66,22 @@ class Session:
         self._done = self._reacted = False
         self._decisions = []
         self._plans = []
+        self._predictions = []
+        self._forecasts = []
+        self._calibration = []
+        self._neural = []
+        self._probe = None
+        self._reviewed_day = None
+        self._debate_checked = None
+        self._estimates = {}
+        self._cases = {}
+        self._revisions = set()
         self._opening = False
         self._policy = policy.get()
         self._trends = trends.get()
         self._lines = []
+        self._debating = debating.get()
+        self._coordinated = coordinated.get()
         self._research = research.get()
         self._snapshot = self._study = None
         self._prepare_night()
@@ -93,6 +110,16 @@ class Session:
             outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
+            if self._calibration:
+                from .learning import review as model_review
+                review["calibration"] = model_review(view.events, self._calibration)
+                from .neural import review as neural_review
+                review["neural"] = neural_review(self._neural,view.events,g.roles)
+            if self._forecasts:
+                review["motives"] = motivation.review(view.events, self._forecasts)
+            if self._predictions:
+                from .persuasion import review as persuasion_review
+                review["persuasion"] = persuasion_review(view.events, self._predictions)
             if self._opening:
                 if self._policy:
                     review["endgame"] = {"policy": asdict(self._policy), "lines": list(self._lines)}
@@ -117,6 +144,24 @@ class Session:
             "replies": list(choices.get("rebut", {}).values()), "outcome": outcome, "review": review,
         }
 
+        if self._debating and g.phase is Phase.DAY and self.human in g.alive:
+            v = self._ai_view(self.human)
+            options = debate.choices(v)
+            state["arguments"] = [debate.render(v, a) for a in options]
+            if self._probe and self._probe[0] == view.day:
+                _, n, t = self._probe
+                if not any(e.actor == self.human for e in ledger(view.events, view.day).speeches[n:]):
+                    state["clarify"] = t
+            if persuading.get():
+                from .persuasion import Objection
+                state["objections"] = [i for i, a in enumerate(options) if isinstance(a, Objection)]
+        if self._coordinated:
+            state["commitments"] = ledger(view.events, view.day).summary()
+            if review is not None:
+                review["commitments"] = [
+                    dict(day=day, **ledger(view.events, day).summary())
+                    for day in sorted({e.day for e in view.events if isinstance(e, Speech)})
+                ]
         if self._opening and self._trends and review is not None:
             report = describe_trends(self._trends)
             report["sample"] = observe(state)
@@ -178,6 +223,14 @@ class Session:
         elif kind == "claim":
             g.claim(actor, Claim(Role(action.get("role")), action.get("night"), action.get("target"),
                                  action.get("is_wolf"), action.get("retract", False)))
+        elif kind == "argue" and self._debating:
+            v = self._ai_view(actor)
+            options = debate.choices(v)
+            index = action.get("index")
+            if type(index) is not int or index not in range(len(options)):
+                raise ValueError("進行案を選び直してください。")
+            a = options[index]
+            g._say(actor, debate.render(v, a), argument=a)
         elif kind == "nominate":
             target = action.get("target")
             g.nominate(actor, target, text or f"席{target}を吊りたい。", trust=action.get("trust"))
@@ -204,6 +257,13 @@ class Session:
         view = self.game.view(actor)
         return replace(view, participant=self.human) if self.human is not None else view
 
+    def _argument(self, view, a, text):
+        if persuading.get():
+            from .persuasion import describe
+            if prediction := describe(view, a):
+                self._predictions.append(prediction)
+        return self.game._say(view.seat, text, argument=a)
+
     def _discussion(self):
         g = self.game
         if self._done:
@@ -215,9 +275,59 @@ class Session:
             message = propose_dialogue(v, initiate=False)
             if message is not None:
                 return converse(g, v.seat, message)
+        if deliberating.get() and views and g.minutes >= 60:
+            from .deliberation import challenged, answer
+            case = challenged(views[0])
+            if case and case[1].actor in order:
+                speaker = self._ai_view(case[1].actor)
+                a = answer(speaker, *case)
+                return self._argument(speaker, a, debate.render(speaker, a))
+        if (skeptical.get() and views and g.minutes >= 120 and self.human in g.alive
+                and (not self._probe or self._probe[0] != g.day)):
+            public = g.view()
+            book = ledger(public.events, g.day)
+            # Reserve at most one clarification turn per day. No peeking at
+            # whether the player has already submitted a sealed ballot.
+            if (book.speeches and book.speeches[-1].actor == self.human
+                    and not book.speeches[-1].argument):
+                r = motivation.read(public.events, g.day, self.human)
+                if r and r.uncertain and len(book.speeches) in (r.number, r.conflict):
+                    speaker = next((i for i in order if i != r.declared), order[0])
+                    n = len(book.speeches)+1
+                    self._probe = (g.day, n, r.declared)
+                    prediction, = motivation.snapshot(public, [r])
+                    self._forecasts.append(dict(prediction, question=n, actor=speaker))
+                    return g.speak(speaker, r.probe())
         if address(g, order, opening=True, participant=self.human):
             self._opening = True
             return
+        if revising.get() and g.minutes >= 60:
+            for v in views:
+                if (reason := revision.vote_basis(v, v.seat)):
+                    from .events import Dialogue, DialogueKind
+                    msg = Dialogue(DialogueKind.WITHDRAW)
+                    g._say(v.seat, reason + "。その判定に乗った投票宣言は撤回する。", dialogue=msg)
+                    return
+            if views:
+                seen = set()
+                for n, e in reversed(debate._turns(views[0])):
+                    if e.argument.kind in ("question", "challenge", "defend") or e.actor in seen:
+                        continue
+                    seen.add(e.actor)
+                    if e.actor not in order or (g.day, n) in self._revisions:
+                        continue
+                    if reason := revision.invalid(views[0], n):
+                        self._revisions.add((g.day, n))
+                        speaker = self._ai_view(e.actor)
+                        prefix = f"#{n}の前提を見直す。{reason}。"
+                        alternative = debate.reconsider(speaker, n, e.argument)
+                        if alternative:
+                            from .persuasion import Address, address_text
+                            text = debate.render(speaker, alternative)
+                            if isinstance(alternative, Address):
+                                text = address_text(speaker, alternative, text)
+                            return self._argument(speaker, alternative, prefix + "改めて、" + text)
+                        return g.speak(e.actor, prefix + "元の案は保留にする。")
         if not self._reacted and g.minutes >= 120:
             for v in views:
                 comment = reaction(v)
@@ -234,10 +344,41 @@ class Session:
             reply = propose_rebuttal(v)
             if reply is not None:
                 return g.rebut(v.seat, reply, recall=True)
+        if self._debating and views and not council(views[0]):
+            if self._reviewed_day != g.day:
+                self._reviewed_day = g.day
+                if observation := debate.retrospective(views[0]):
+                    return g.speak(views[0].seat, observation)
+            # Don't rescore every listener on ordinary chatter once this
+            # exchange is finished. Reopen on new claims or human input.
+            speeches = ledger(views[0].events, g.day).speeches
+            key = (g.day, len([e for e in speeches if e.argument or e.claim or e.actor == self.human]))
+            if self._debate_checked != key:
+                speakers = views
+                if judging.get():
+                    last = next((e for e in reversed(speeches) if e.argument), None)
+                    if last and judgment.challenge(views[0], last):
+                        # Give independent listeners the floor before the two beneficiaries.
+                        pair = last.argument.target, last.argument.alternative
+                        speakers = sorted(views, key=lambda v: v.seat in pair)
+                for v in speakers:
+                    a = debate.turn(v)
+                    if a:
+                        return self._argument(v, a, debate.statement(v, a))
+                if any(e.argument for e in speeches):
+                    self._debate_checked = key
         for v in views:
             plan = propose_plan(v)
             if plan is None:
                 continue
+            if self._debating and not plan.reason:
+                # Do not immediately follow an argued preference with a conflicting
+                # bare nomination. New evidence or a direct challenge may supersede it.
+                previous = next((e for e in reversed(v.events) if isinstance(e, Speech)
+                                 and e.day == v.day and (e.claim or (e.actor == v.seat and e.argument))), None)
+                if (previous and previous.argument and previous.argument.kind not in ("question", "challenge")
+                        and previous.argument.target != plan.target and not plan.cites):
+                    continue
             if plan.reason:
                 g.challenge(v.seat, plan.reason, recall=True)
             else:
@@ -295,7 +436,7 @@ class Session:
             target = choice.target
             if choice.kind is Move.ATTACK:
                 attacks[actor] = choice
-            elif choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
+            elif not integrated.get() and choice.kind in (Move.DIVINE, Move.GUARD, Move.REVIVE):
                 agreed = requested_target(v, Ability(choice.kind.value))
                 if (choice.criterion != "council" and agreed is not None
                         and any(o.target == agreed for o in choice.ranking)):
@@ -303,10 +444,29 @@ class Session:
             orders[choice.kind][actor] = target
             if choice.memory:
                 memories[actor] = choice.memory
+            revision_log = {}
+            if choice.review:
+                revision_log = dict(choice.review)
+                snapshot = revision_log.pop("snapshot", None)
+                if snapshot:
+                    if actor in self._estimates:
+                        revision_log["change"] = revision.compare(v, self._estimates[actor], snapshot)
+                    if deliberating.get():
+                        for row in revision_log["hypotheses"]:
+                            row["before"] = self._cases.get((actor, row["day"], row["number"]))
+                        for row in snapshot["cases"]:
+                            self._cases[actor, snapshot["day"], row["number"]] = row["before"]
+                    self._estimates[actor] = snapshot
             self._decisions.append({
+                **({"revision": revision_log} if revision_log else {}),
                 "day": v.day, "round": v.round, "actor": actor, "kind": choice.kind,
                 "target": target, "preferred": choice.target, "samples": choice.samples,
                 **({"memory": asdict(choice.memory)} if choice.memory else {}),
+                **({"judgments": [asdict(row) for row in choice.judgments],
+                    "without_argument_weight": choice.without_argument_weight} if choice.judgments else {}),
+                **({"social": {"pledged": choice.pledged,
+                               "others": [r.summary() for r in choice.readings]}}
+                   if choice.readings else {}),
                 "criterion": choice.criterion, "ranking": [asdict(o) for o in choice.ranking],
                 "perspective": choice.perspective.summary(actor) if choice.perspective else None,
                 "adjustments": [asdict(a) for a in choice.adjustments if a.target == target],
@@ -330,6 +490,16 @@ class Session:
         self._partner.clear()
 
     def _ballot(self):
+        if learning.get() and self.game.round == 1:
+            from .learning import snapshot
+            from .neural import observe
+            from .perspective import perspective
+            public = replace(self.game.view(), participant=self.human)
+            self._calibration.extend(snapshot(public))
+            board = perspective(public)
+            self._neural.append(observe(public,board,board.public_wolf,self.human))
+        if skeptical.get() and self.game.round == 1:
+            self._forecasts.extend(motivation.at_ballot(self.game.view()))
         orders, _, memories = self._orders()
         for actor, target in orders[Move.VOTE].items():
             self.game.vote(actor, target, memory=memories.get(actor))

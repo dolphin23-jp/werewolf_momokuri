@@ -2,7 +2,7 @@
 
 import json
 
-from momokuri.record import Record, FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21
+from momokuri.record import Record, FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21
 from momokuri.dialogue import parse_dialogue, _render
 
 _record = None
@@ -15,13 +15,13 @@ def dispatch(raw, progress=None):
     if kind == "interpret":
         # Read-only feedback. No action, bookmark or effect on the clock.
         preview = {}
-        if _record and _record.version in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21):
+        if _record and _record.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21):
             session = _record.session
             view = session.game.view(session.human)
             try:
-                msg = parse_dialogue(view, command["text"])
+                msg = _record._run(parse_dialogue, view, command["text"])
                 if msg:
-                    _render(view, msg)
+                    _record._run(_render, view, msg)
                     preview = dict(kind=msg.kind, to=msg.to, target=msg.target)
             except ValueError as error:
                 preview = {"message": str(error)}
@@ -38,5 +38,5 @@ def dispatch(raw, progress=None):
             _record = Record.restore(command["record"], progress)
         elif kind != "result":
             _record.act(command)
-        result = {"state": _record.session.state(), "record": _record.export()}
+        result = {"state": _record._run(_record.session.state), "record": _record.export()}
     return json.dumps(result, separators=(",", ":"), ensure_ascii=False)

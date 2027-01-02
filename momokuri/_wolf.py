@@ -8,6 +8,7 @@ from .claims import black_reports, records
 from .events import Ballot, Dawn, Phase, Speech, View, Whisper
 from .inference import infer
 from .perspective import perspective
+from .positions import targets_by_actor
 from .roles import Role
 from ._rally import rally
 from .version import advanced
@@ -54,8 +55,7 @@ def _pressure(view, partner):
     for event in view.events:
         if isinstance(event, Ballot) and event.day == view.day - 1:
             votes = dict(event.votes)
-        elif isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
-            votes[event.actor] = event.nomination
+    votes.update(targets_by_actor(view.events, view.day))
     opponents = {i for i in audience if votes.get(i) == partner}
     accusers = black_reports(view.events).get(partner, set()) & audience
     return opponents, accusers
@@ -210,8 +210,7 @@ def partner_plan(view: View, eligible: frozenset[int]) -> Plan | None:
             line = (f"前の投票と今日の提案で、席{partner}を挙げた人が{len(opponents)}人いる。"
                     f"私も席{partner}に入れるよ。")
         return Plan(partner, line, tactic=Tactic.BUS, focus=partner)
-    today = {e.actor: e.nomination for e in view.events if isinstance(e, Speech)
-             and e.day == view.day and e.nomination is not None}
+    today = targets_by_actor(view.events, view.day)
     fresh = {i for i in opponents if today.get(i) == partner}
     attackers = (accusers | fresh | (opponents if len(opponents) >= 2 else set())) & eligible
     if not attackers:

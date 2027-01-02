@@ -113,6 +113,29 @@ class Belief:
         """Mass compatible with each other speaker's card and entire active story."""
         return {actor: self._mass(mask) for actor, mask in self._support}
 
+    def assuming_story(self, actor: int):
+        """A conditional branch only. Never turn an endorsement into a hard fact."""
+        mask = self._possible & dict(self._support).get(actor, 0)
+        mass = self._mass(mask)
+        if not mass:
+            return None
+        groups = tuple((bits & mask, weight / mass) for bits, weight in self._groups if bits & mask)
+        assumption = Deduction(f"assume seat {actor}'s active reports", self.count, mask.bit_count())
+        return replace(self, count=mask.bit_count(), deductions=self.deductions+(assumption,),
+                       _possible=mask, _groups=groups)
+
+    def story_possible(self, actor: int) -> bool:
+        """Hard feasibility of the full active report, independent of its soft weight."""
+        return bool(self._possible & dict(self._support).get(actor, 0))
+
+    def story_and_wolf(self, actor: int, target: int) -> float:
+        return self._mass(dict(self._support).get(actor, 0) & self._index.mask(target, Role.WOLF))
+
+    @cached_property
+    def horizon(self):
+        from .continuation import Horizon
+        return Horizon(self)
+
     def execution_risks(self) -> dict[int, ExecutionRisk]:
         """Evaluate each hypothetical execution on the same weighted rosters.
 
@@ -266,7 +289,7 @@ _ACTOR = {
 def infer(
     view: View, *, evidence: Iterable[Evidence] = (), use_claims: bool = True,
     use_votes: bool = True, use_rebuttals: bool = True, use_intents: bool = True,
-    use_lines: bool = True,
+    use_lines: bool = True, omit_testimony: int | None = None,
 ) -> Belief:
     """Replay a snapshot using only observed facts and public rules."""
     if not isinstance(view, View):
@@ -331,7 +354,7 @@ def infer(
         apply(status_mask(idx, alive, side), f"day {event.day} after {type(event).__name__}")
     if orders or alive != view.alive:
         raise Contradiction("unmatched night actions or inconsistent living seats")
-    reports, support = testimony(idx, view) if use_claims else ([], {})
+    reports, support = testimony(idx, view, omit=omit_testimony) if use_claims else ([], {})
     votes, reasons = vote_factors(idx, view.events, view.seat, use_claims) if use_votes else ([], ())
     evidence = tuple(evidence)
     groups = _weighted_groups(idx, possible, view.rules.spy_rate, evidence, reports + votes)

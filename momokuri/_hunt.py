@@ -58,6 +58,16 @@ def hunt(view, belief, board):
     return signals
 
 
+def shared_attack(shortlists, seed, day):
+    """Only ranks actually communicated in the two private messages are available."""
+    bids = Counter()
+    for picks in shortlists.values():
+        for target, points in zip(picks, (2, 1)):
+            bids[target] += points
+    top = max(bids.values())
+    return Random(f"hunt:{seed}:{day}").choice(sorted(i for i in bids if bids[i] == top))
+
+
 def joint_attack(attacks, seed, day):
     """Combine only the two bids each wolf shares. Do not inspect other orders."""
     bids = Counter()

@@ -44,10 +44,11 @@ def _compatible(
 
 
 def testimony(
-    idx: RosterIndex, view: View,
+    idx: RosterIndex, view: View, *, omit=None,
 ) -> tuple[list[tuple[int, int]], dict[int, int]]:
     """Return soft weights and worlds consistent with each speaker's full story."""
     ledger = records(view.events)
+    ledger.pop(omit, None)
     if not ledger:
         return [], {}
     nights = {}

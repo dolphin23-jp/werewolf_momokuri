@@ -1,0 +1,216 @@
+{
+  "before": {
+    "brier": 0.5644755612273943,
+    "logloss": 1.249947774388199
+  },
+  "after": {
+    "brier": 0.5736395016729201,
+    "logloss": 1.2060512366910803
+  },
+  "games": [
+    {
+      "seed": 761000,
+      "variant": "A",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 27,
+      "before": {
+        "brier": 0.42283130989918344,
+        "logloss": 0.9755464981274617
+      },
+      "after": {
+        "brier": 0.4051110437233812,
+        "logloss": 0.9126274959740243
+      },
+      "old_side": "village",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761001,
+      "variant": "B",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 24,
+      "before": {
+        "brier": 0.35199022628730303,
+        "logloss": 0.8361638108860722
+      },
+      "after": {
+        "brier": 0.39197029292841495,
+        "logloss": 0.845410828783284
+      },
+      "old_side": "village",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761002,
+      "variant": "C",
+      "side": "fox",
+      "model": "113c659919f2",
+      "n": 22,
+      "before": {
+        "brier": 0.778886471070119,
+        "logloss": 1.6482399765347908
+      },
+      "after": {
+        "brier": 0.7619412905030284,
+        "logloss": 1.5875291617541076
+      },
+      "old_side": "fox",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761003,
+      "variant": "F",
+      "side": "wolves",
+      "model": "113c659919f2",
+      "n": 30,
+      "before": {
+        "brier": 0.4569872943548012,
+        "logloss": 1.0083372234679862
+      },
+      "after": {
+        "brier": 0.46230616822886633,
+        "logloss": 1.0462376434104308
+      },
+      "old_side": "wolves",
+      "opening_changes": 1
+    },
+    {
+      "seed": 761004,
+      "variant": "A",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 15,
+      "before": {
+        "brier": 0.3747487892417441,
+        "logloss": 0.8830680314242311
+      },
+      "after": {
+        "brier": 0.2942180077097682,
+        "logloss": 0.6101265674466712
+      },
+      "old_side": "village",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761005,
+      "variant": "B",
+      "side": "wolves",
+      "model": "113c659919f2",
+      "n": 21,
+      "before": {
+        "brier": 0.8175203923960419,
+        "logloss": 1.8521324024876036
+      },
+      "after": {
+        "brier": 0.7869360208716363,
+        "logloss": 1.6685197905208056
+      },
+      "old_side": "village",
+      "opening_changes": 2
+    },
+    {
+      "seed": 761006,
+      "variant": "C",
+      "side": "fox",
+      "model": "113c659919f2",
+      "n": 26,
+      "before": {
+        "brier": 0.6669549803244266,
+        "logloss": 1.4527542895172731
+      },
+      "after": {
+        "brier": 0.7513036758830934,
+        "logloss": 1.5515582958322784
+      },
+      "old_side": "fox",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761007,
+      "variant": "F",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 30,
+      "before": {
+        "brier": 0.7103536107227496,
+        "logloss": 1.5126699427269523
+      },
+      "after": {
+        "brier": 0.6638348013419235,
+        "logloss": 1.3649454439821063
+      },
+      "old_side": "village",
+      "opening_changes": 0
+    },
+    {
+      "seed": 761008,
+      "variant": "A",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 24,
+      "before": {
+        "brier": 0.5457420665357827,
+        "logloss": 1.1741470330387407
+      },
+      "after": {
+        "brier": 0.615253767403906,
+        "logloss": 1.2163097532301381
+      },
+      "old_side": "fox",
+      "opening_changes": 3
+    },
+    {
+      "seed": 761009,
+      "variant": "B",
+      "side": "wolves",
+      "model": "113c659919f2",
+      "n": 24,
+      "before": {
+        "brier": 0.6489083823127241,
+        "logloss": 1.3976747004657526
+      },
+      "after": {
+        "brier": 0.6580838063870612,
+        "logloss": 1.3876477000229117
+      },
+      "old_side": "wolves",
+      "opening_changes": 3
+    },
+    {
+      "seed": 761010,
+      "variant": "C",
+      "side": "fox",
+      "model": "113c659919f2",
+      "n": 27,
+      "before": {
+        "brier": 0.7180742120854796,
+        "logloss": 1.5645172617061809
+      },
+      "after": {
+        "brier": 0.7873243237136327,
+        "logloss": 1.64170473373335
+      },
+      "old_side": "draw",
+      "opening_changes": 1
+    },
+    {
+      "seed": 761011,
+      "variant": "F",
+      "side": "village",
+      "model": "113c659919f2",
+      "n": 22,
+      "before": {
+        "brier": 0.28070899949837624,
+        "logloss": 0.6941221222753439
+      },
+      "after": {
+        "brier": 0.3053908213803296,
+        "logloss": 0.6399974256028552
+      },
+      "old_side": "village",
+      "opening_changes": 0
+    }
+  ]
+}

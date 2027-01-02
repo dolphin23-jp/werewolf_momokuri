@@ -6,7 +6,7 @@ from random import Random
 
 from .claims import active_claims, render
 from .events import (
-    Ability, Action, Ballot, Claim, Dawn, Dialogue, Howl, Phase, ReasonKind, Rebuttal, RebuttalKind,
+    Ability, Action, Argument, Ballot, Claim, Dawn, Dialogue, Howl, Phase, ReasonKind, Rebuttal, RebuttalKind,
     Silence, Speech, Tactic, View, VoteMemory, VoteReason, Whisper,
 )
 from .memory import preface
@@ -248,7 +248,7 @@ class Game:
         self, actor: int, text: str, *, claim: Claim | None = None,
         nomination: int | None = None, reason: VoteReason | None = None,
         rebuttal: Rebuttal | None = None, trust: int | None = None,
-        cites: tuple[int, int] | None = None, dialogue: Dialogue | None = None,
+        cites: tuple[int, int] | None = None, dialogue: Dialogue | None = None, argument: Argument | None = None,
     ) -> None:
         self._require(Phase.DAY)
         self._living(actor)
@@ -260,7 +260,7 @@ class Game:
         text = text.strip()
         cost = min(60, 15 * ((len(text) + 19) // 20), self.minutes)
         self._events.append(Speech(self.day, actor, text, cost, claim, nomination, reason, rebuttal,
-                                   trust, cites, dialogue))
+                                   trust, cites, dialogue, argument))
         self._elapse(cost)
 
     def silence(self, actor: int) -> None:

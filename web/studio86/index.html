@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桃栗人狼　局面研究室</title>
+<style>@@style@@</style>
+<header><div class="wrap top">
+<div class="brand"><span class="moon">☾</span><div><b>桃栗人狼　局面研究室</b><small>PHASE 86　 /　 OFFLINE</small></div></div>
+<div class="row"><button id="restore">読込</button><input type="file" id="file" accept=".json" hidden><button id="save">評価を書き出す ↓</button></div>
+</div></header>
+<main class="wrap">
+<nav><div class="row"><b id="progress"></b><span id="stored"></span></div><div id="steps"></div></nav>
+<div id="alert" role="status"></div>
+<div class="bar"><div><div id="case"></div><h1 id="title"></h1></div>
+<div class="row"><button id="prev">← 前へ</button><button id="next">次へ →</button></div></div>
+<div class="columns">
+<div id="board"></div><aside id="answer"></aside>
+</div>
+<div id="after"></div>
+<footer><details><summary>記録と学習の仕組み</summary>
+<p>あなたは村人のモモです。通常版の公開情報から抽出した局面で、AIの見解を読む前に判断を登録してください。採点に正解はありません。1局面だけでも使えます。判断を保留した回は学習に使いません。</p>
+<p>登録した投票先と宣言方針から好みを学び、他の局面で人間が選びそうな案を予測します。村の勝率や人狼の正解とは区別します。AIの候補を見た後のコメントは研究用です。自由文を勝手に教師ラベルにしません。</p>
+<p>入力は端末内だけに保存します。ブラウザによっては保存できないため、終了前に評価JSONを書き出してください。このファイルを開発時に読み込むと追加学習と次回の選定に使えます。再生用の記録には配牌を再現できる情報が含まれます。未回答の局面の中身を先に読まないでください。</p>
+</details><details><summary>ライセンス</summary><pre>@@licenses@@</pre></details></footer>
+</main>
+<script>
+const dataset=@@cases@@;
+const runtime=@@bundle@@;
+const source=@@worker@@;
+@@app@@
+</script>
+</html>

@@ -1,0 +1,136 @@
+{
+  "queue": "3c5b611e972b9fee",
+  "cases": 16,
+  "branches": 112,
+  "full_replays": 112,
+  "metrics": {
+    "neutral_vs_declare": {
+      "all": {
+        "pairs": 32,
+        "any_change": 31,
+        "changed_votes": 135,
+        "changed_execution_or_tie": 23,
+        "changed_winner_or_draw": 13,
+        "before_on_target": 44,
+        "after_on_target": 48,
+        "net_toward": 10,
+        "net_away": 11,
+        "target_executed_before": 8,
+        "target_executed_after": 9
+      },
+      "priority": {
+        "pairs": 24,
+        "any_change": 23,
+        "changed_votes": 100,
+        "changed_execution_or_tie": 17,
+        "changed_winner_or_draw": 10,
+        "before_on_target": 28,
+        "after_on_target": 29,
+        "net_toward": 7,
+        "net_away": 8,
+        "target_executed_before": 5,
+        "target_executed_after": 5
+      },
+      "random": {
+        "pairs": 8,
+        "any_change": 8,
+        "changed_votes": 35,
+        "changed_execution_or_tie": 6,
+        "changed_winner_or_draw": 3,
+        "before_on_target": 16,
+        "after_on_target": 19,
+        "net_toward": 3,
+        "net_away": 3,
+        "target_executed_before": 3,
+        "target_executed_after": 4
+      }
+    },
+    "quiet_vs_neutral": {
+      "all": {
+        "pairs": 32,
+        "any_change": 4,
+        "changed_votes": 20,
+        "changed_execution_or_tie": 2,
+        "changed_winner_or_draw": 3
+      },
+      "priority": {
+        "pairs": 24,
+        "any_change": 2,
+        "changed_votes": 8,
+        "changed_execution_or_tie": 2,
+        "changed_winner_or_draw": 2
+      },
+      "random": {
+        "pairs": 8,
+        "any_change": 2,
+        "changed_votes": 12,
+        "changed_execution_or_tie": 0,
+        "changed_winner_or_draw": 1
+      }
+    },
+    "quiet_vs_declare": {
+      "all": {
+        "pairs": 32,
+        "any_change": 31,
+        "changed_votes": 134,
+        "changed_execution_or_tie": 23,
+        "changed_winner_or_draw": 14,
+        "before_on_target": 43,
+        "after_on_target": 48,
+        "net_toward": 10,
+        "net_away": 10,
+        "target_executed_before": 8,
+        "target_executed_after": 9
+      },
+      "priority": {
+        "pairs": 24,
+        "any_change": 23,
+        "changed_votes": 100,
+        "changed_execution_or_tie": 17,
+        "changed_winner_or_draw": 10,
+        "before_on_target": 27,
+        "after_on_target": 29,
+        "net_toward": 7,
+        "net_away": 7,
+        "target_executed_before": 5,
+        "target_executed_after": 5
+      },
+      "random": {
+        "pairs": 8,
+        "any_change": 8,
+        "changed_votes": 34,
+        "changed_execution_or_tie": 6,
+        "changed_winner_or_draw": 4,
+        "before_on_target": 16,
+        "after_on_target": 19,
+        "net_toward": 3,
+        "net_away": 3,
+        "target_executed_before": 3,
+        "target_executed_after": 4
+      }
+    },
+    "quiet_vs_argue": {
+      "all": {
+        "pairs": 16,
+        "any_change": 6,
+        "changed_votes": 20,
+        "changed_execution_or_tie": 4,
+        "changed_winner_or_draw": 5
+      },
+      "priority": {
+        "pairs": 12,
+        "any_change": 3,
+        "changed_votes": 11,
+        "changed_execution_or_tie": 3,
+        "changed_winner_or_draw": 3
+      },
+      "random": {
+        "pairs": 4,
+        "any_change": 3,
+        "changed_votes": 9,
+        "changed_execution_or_tie": 1,
+        "changed_winner_or_draw": 2
+      }
+    }
+  }
+}

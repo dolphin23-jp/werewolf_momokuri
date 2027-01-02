@@ -3,6 +3,8 @@
 from .events import Dialogue, DialogueKind as K, Phase, Speech, View
 from .rebuttal import speeches
 from .roles import Role
+from .positions import positions
+from .version import coordinated
 
 QUESTIONS = {K.ASK, K.WHY, K.OPINION, K.BALLOT}
 POWERS = {
@@ -52,6 +54,9 @@ def latest_reply(view, kind, target=None, number=None):
 
 
 def latest_proposal(view, actor):
+    if coordinated.get():
+        call = positions(view.events, view.day).get(actor)
+        return call.nomination if call else None
     return next((e.nomination for e in reversed(speeches(view.events, view.day))
                  if e.actor == actor and e.nomination is not None), None)
 
@@ -67,6 +72,8 @@ def stances(events, day):
             result = {pair: value for pair, value in result.items() if pair[1] != e.actor}
         if e.dialogue and e.dialogue.kind in OPINIONS:
             result[e.actor, e.dialogue.target] = 1 if e.dialogue.kind is K.SUSPECT else -1
+        if e.dialogue and e.dialogue.kind is K.FOX and e.nomination is None:
+            result[e.actor, e.dialogue.target] = 1
         if e.nomination is not None:
             result.pop((e.actor, e.nomination), None)
     return result

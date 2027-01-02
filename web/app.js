@@ -189,6 +189,7 @@ function help(){
  ${btn('guide',icon('book')+'役職と勝利条件','dark wide')}
  <h3>夜と初日犠牲者</h3><p>初日の襲撃先は村長です。村長は人狼以外のどの役職にもなり、生存・蘇生時はAIとして行動します。狼同士は夜だけ相談できます。</p>
  <h3>議論と投票</h3><p>「次へ」でAIが発言します。自動進行はいつでも停止できます。昼は仮想12時間。発言で時間が進み、同票なら再投票し、初回を含む4回目も同票なら引き分けます。</p>
+ <h3>進行の議論</h3><p>朝の申告や提案から争点が生まれると、「質問・依頼」に「進行を議論する」が現れます。理由を選んで提案し、「次へ」で他の席の反応を聞きましょう。投票宣言は別に伝えます。</p>
  <h3>話しかける</h3><p>「質問・依頼」から選ぶか、「レオン、リリィをどう思う？」「席4、席5を占って」「なぜ？」などと送ります。疑いや支持、対案などを文型に沿って読み取ります。認識できない文章もログに残ります。役職や判定の宣言は「CO」から行います。</p>
  <h3>投票をたどる</h3><p>3日目から「レオン、昨日の投票理由は？」と聞けます。直前の提案には「根拠は？」「私もその人に入れる」と返せます。AIの判断傾向は入村前に顔を押して確認できます。</p>
  <h3>円卓と観戦</h3><p>入村前に肖像を押すと参加キャラを変更できます。対局中は発言者やCO、退場者が分かります。観戦時と終局後は各席の視点を選べます。発言の返信番号から元の発言を確認できます。</p>
@@ -202,8 +203,8 @@ function describePrivate(e){
  return (actions[e.ability]||'霊能')+'　'+names[e.target]+(e.is_wolf==null?'':e.is_wolf?' ● 人狼':' ○ 人狼以外');
 }
 function speech(e,number){
- const tags=e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
- const reply=e.dialogue?.reply_to||e.rebuttal?.reply_to;
+ const tags=e.argument?(e.argument.kind==='question'?'争点':e.argument.kind==='challenge'?'異議':e.argument.kind==='defend'?'再反論':e.argument.kind==='concede'?'案の撤回':'進行案'):e.claim?'CO':e.reason?'指摘':e.rebuttal?'反論':e.cites?'推理':e.dialogue?({ask:'質問',why:'質問',ballot:'投票確認',opinion:'見解',suspect:'疑い',support:'支持',follow:'同調',counter:'対案',agree:'賛成',refuse:'保留',dissent:'反対',answer:'回答',fox:'狐告発',pp:'PP',withdraw:'撤回',nominate:'提案'}[e.dialogue.kind]||'依頼'):e.nomination!=null?'提案':e.trust!=null?'支持':'';
+ const reply=e.argument?.reply_to||e.dialogue?.reply_to||e.rebuttal?.reply_to;
  const ref=reply?[e.day,reply]:e.cites;
  return `<article class="comment ${e.actor===game.human?'self':''}">
   ${btn('info:'+e.actor,avatars(e.actor),'tiny-face','aria-label="'+names[e.actor]+'"')}
@@ -313,12 +314,202 @@ function researchReview(study){
  ${parts.map(p=>p.startsWith('## ')?'<h4>'+label(p.slice(3))+'</h4>':'<p>'+label(p)+'</p>').join('')}
  </details>`;
 }
+function socialReview(d){
+ if(!d.social)return '';
+ const axes=[['village','村陣営'],['claim','役職の申告'],['reasoning','推理の根拠'],['candor','申告の誠実さ'],
+             ['consistency','宣言と初票'],['leadership','賛同の獲得'],['cooperation','対話への応答']];
+ const score=(v,i)=>v==null?'—':i<2?percent(v):Math.round(100*v)+'点';
+ const actor=names[d.actor],proposal=d.memory?.proposal;
+ const commitment=proposal==null?'候補の表明なし':(d.social.pledged?'投票宣言':'候補への言及')+'　'+names[proposal];
+ return `<details class="relations"><summary>他者理解と信用　${d.social.others.length}人</summary>
+ <p>${commitment}。開票前の${actor}の見立てです。相手の本心は読めません。</p>
+ <p>上の2項目は推定値。残りは50点を基準にした行動の目安で、材料がない項目は「—」です。</p>
+ ${d.social.others.map(r=>{
+  const other=names[r.other];
+  const vote=r.likely_vote==null?'複数の候補が同率':names[r.likely_vote]+' '+percent(r.vote_share);
+  const evidence=(who,notes)=>notes.length?'<p><b>'+who+'</b>　'+notes.map(label).join(' ／ ')+'</p>':'';
+  return `<details><summary>${other}　投票予想　${vote}</summary>
+  <p>${other}が${actor}を狼と疑う度合いは${percent(r.suspicion_of_me)}、投票する見込みは${percent(r.vote_for_me)}。</p>
+  <table><thead><tr><th>項目</th><th>${actor}から<br>${other}へ</th><th>${other}から<br>${actor}へ（推定）</th></tr></thead>
+  <tbody>${axes.map(([key,name],i)=>`<tr><th>${name}</th><td>${score(r.trust[key],i)}</td><td>${score(r.perceived[key],i)}</td></tr>`).join('')}</tbody></table>
+  ${evidence(other+'の行動',r.trust.evidence)}${evidence(actor+'の行動',r.perceived.evidence)}
+  </details>`;
+ }).join('')}</details>`;
+}
+function commitments(book,day,review=false){
+ const speech=game.events.filter(e=>e.type==='speech'&&e.day===day);
+ const ballot=review&&game.events.find(e=>e.type==='ballot'&&e.day===day&&e.round===1);
+ const night=review&&game.review.reports.find(r=>r.night===day);
+ function line(actor,kind,target,n){
+  let actual;
+  if(review){
+   if(kind==='vote')actual=ballot&&ballot.votes.find(([i])=>i===actor)?.[1];
+   else if(night){
+    if(kind==='revive')actual=game.roles[actor]==='magician'?night.revival_target:null;
+    else actual=(kind==='guard'?night.guards:night.divinations).find(([i])=>i===actor)?.[1];
+   }
+  }
+  const result=!review?'':actual==null||actual===false?' ／ 実行記録なし':
+    actual===target?' ／ 一致':' ／ 実際は'+names[actual];
+  return '<p>#'+n+' '+names[actor]+'　'+(kind==='vote'?'初票':actions[kind])+' → '+names[target]+result+'</p>';
+ }
+ const rows=book.votes.map(([i,t,n])=>line(i,'vote',t,n)).concat(book.powers.map(([i,k,t,n])=>line(i,k,t,n)));
+ const changes=book.changes.map(([a,b])=>'<p>'+names[speech[a-1].actor]+'　#'+a+' '+label(speech[a-1].text)+' → #'+b+' '+label(speech[b-1].text)+'</p>');
+ return (rows.join('')||'<p>有効な宣言・約束はありません。</p>')+
+  (changes.length?'<details><summary>変更・撤回の履歴</summary>'+changes.join('')+'</details>':'');
+}
+function showCommitments(){
+ const book=game.commitments;
+ modal('今日の宣言と約束','<p>本人の投票宣言と、引き受けた夜の依頼を表示します。投票先の変更は再宣言で伝えられます。投票済みの票は変わりません。</p>'+
+  commitments(book,game.day)+(book.votes.some(([i])=>i===game.human)?btn('reply:投票宣言を撤回します','投票宣言を撤回','light wide'):''));
+}
+function deliberationReview(d){
+ const r=d.revision;
+ if(!r)return '';
+ const n=r.night_plan;
+ const lines=[];
+ if(n){
+  const guard=d.kind==='guard';
+  const first=guard?'判定役狙い':'通常護衛',second=guard?'判定役を避ける襲撃':'判定役を優先する護衛';
+  lines.push('<b>昼の案から今夜の行動へ</b>');
+  lines.push(names[n.executed]+'の処刑後、結果を聞きたい候補は '+n.watched.map(i=>names[i]).join('、')+'。');
+  lines.push(first+'だけを想定すると '+names[n.normal]+'。'+second+'も考えると '+names[d.preferred]+'。同じ'+n.deals+'配役での本人の勝数を比較。');
+  for(const b of n.rows)lines.push((b.target===d.preferred?'◎ ':'')+names[b.target]+'　'+first+' '+b.normal+'勝 ／ '+second+' '+b.denial+'勝');
+ }
+ const notes=new Set((r.followup||[]).map(x=>x.text));
+ for(const note of notes)lines.push(label(note));
+ const prob=p=>p==null?'—':(100*p).toFixed(1)+'%';
+ if(r.hypotheses?.length)lines.push('<b>提案時の利害を再検討</b><br>当日の初票時点から現在までの両狼の推定。動機そのものの確率ではありません。');
+ for(const x of r.hypotheses||[]){
+  const parts=[x.day+'日目#'+x.number+' '+names[x.speaker]+'は'+names[x.target]+'を推し、'+names[x.other]+'を残す案。初票は'+(names[x.vote]??'不明')+'。'];
+  for(const [key,seat,why] of [['rescue',x.other,'仲間を残す'],['bus',x.target,'身内切り']]){
+   if(x.after[key]!=null)parts.push(names[seat]+'との両狼（'+why+'） '+prob(x.before?.[key])+' → '+prob(x.after[key]));
+  }
+  lines.push(parts.join('<br>'));
+ }
+ return lines.length?'<details class="deliberation"><summary>進行の続きと利害の再検討</summary><p>'+lines.join('</p><p>')+'</p></details>':'';
+}
+function horizonReview(d){
+ const h=d.revision?.horizon;
+ if(!h)return '';
+ const count=Object.entries(h.slots).map(([n,p])=>n+'回（'+percent(p)+'）').join(' ／ ');
+ const rows=[...h.rows].sort((a,b)=>Number(b.target===d.target)-Number(a.target===d.target)||a.loss+a.overnight-b.loss-b.overnight);
+ return '<details class="horizon"><summary>残りの吊り数と対抗策</summary>'+
+  '<p>今日を含む吊りの目安　'+count+'<br>狼を吊るのに余裕がない内訳　'+percent(h.tight)+'</p>'+
+  '<p>狐を人数から除き、毎晩人間が一人減る想定。護衛・呪殺・蘇生などで変わります。以下は候補が実際に処刑された場合の村視点の損益です。</p>'+
+  (h.deals?'<p>通常の襲撃だけなら '+names[h.normal]+' に投票。判定役狙いも含めると '+names[d.target]+'。同じ '+h.deals+' 配役で二通りの襲撃方針を比較しました。</p>'+
+  '<p>襲撃候補　'+h.readers.map(i=>names[i]).join('、')+'。勝数はこの席が一票を投じた後の本人の勝利数です。票が割れて別の人が吊られる展開も含みます。</p>':'')+
+  rows.map(b=>'<div class="history"><b>'+(b.target===d.target?'◎ ':'')+names[b.target]+'</b>'+
+   '<p>処刑直後　村勝ち '+percent(b.win)+' ／ 村負け '+percent(b.loss)+'<br>夜の一死で追加の村負け '+percent(b.overnight)+
+   '<br>占・霊・狩・魔を失う '+percent(b.power)+' ／ 余裕がなく人間を吊る '+percent(b.miss)+'</p>'+
+   (h.deals?'<p>通常 '+b.normal+'勝 ／ 判定役狙い '+b.denial+'勝（各'+h.deals+'回）</p>':'')+'</div>').join('')+'</details>';
+}
+function revisionReview(d){
+ const r=d.revision;
+ if(!r)return '';
+ const estimate=p=>p>0&&p<.001?'&lt;0.1%':p<1&&p>.999?'>99.9%':(100*p).toFixed(1)+'%';
+ const changes=r.change,test=r.experiment,lines=[];
+ if(r.release)lines.push(label(r.release));
+ for(const [n,sources] of Object.entries(r.premises||{})){
+  if(sources.length)lines.push('#'+n+' の前提　'+sources.map(b=>
+   b.day+'日目#'+b.number+' '+names[b.actor]+'の'+roles[b.role][0]+
+   (b.target==null?'':' → '+names[b.target]+(b.black?'●':'○'))+(b.active?'':'（失効）')).join('、'));
+ }
+ if(changes){
+  lines.push('<b>'+changes.day+'日目の初票からの変化</b>');
+  if(changes.facts.length)lines.push('新しい情報の一部　'+changes.facts.map(label).join(' ／ '));
+  for(const b of changes.claims)lines.push(names[b.actor]+'の'+esc(b.role)+'申告　'+estimate(b.before)+' → '+
+    (b.after==null?'失効':estimate(b.after))+'　'+esc(b.reason));
+  if(changes.claims.length)lines.push('追加報告を含む申告全体が成立する内訳の重みです。本人の誠実さとは別です。');
+  for(const b of changes.suspects.slice(0,3))lines.push(names[b.actor]+'の狼推定　'+estimate(b.before)+' → '+estimate(b.after));
+ }
+ if(test){
+  lines.push('<b>占い先　'+names[test.original]+(test.selected===test.original?'を維持':' → '+names[test.selected])+'</b>');
+  lines.push('先読みの勝ち・引き分け・陣営成績と呪殺の見込みを下げない範囲で、申告の検証に役立つ候補を優先。');
+  for(const b of test.alternatives)lines.push(names[b.target]+'を占うと '+names[b.source]+'の申告の整合度は '+estimate(b.prior)+
+    ' → ●なら '+estimate(b.black)+' ／ ○なら '+estimate(b.white)+'（情報量 '+b.bits.toFixed(3)+' bit）');
+ }
+ return lines.length?'<details class="revision"><summary>推理と方針の見直し</summary><p>'+lines.join('</p><p>')+'</p></details>':'';
+}
+function argumentReview(d){
+ if(!d.judgments?.length)return '';
+ const before=d.without_argument_weight;
+ return '<details class="judgments"><summary>進行案をどう評価したか</summary>'+
+ d.judgments.map(j=>{
+  const speech=game.events.filter(e=>e.day===d.day&&e.type==='speech')[j.number-1];
+  return '<div class="history"><b>#'+j.number+' '+names[j.speaker]+'　'+esc(j.status)+'</b>'+
+   '<p>'+label(speech.text)+'</p><p>'+label(j.reason)+'</p>'+
+   '<p class="secret">利害　'+label(j.interest)+'<br>意図の仮説　'+label(j.intent)+'</p></div>';
+ }).join('')+'<p>進行案の直接加点を外すと '+names[before]+'、実際の初票は '+names[d.target]+'。議論と先読みの結果は固定して比較しています。</p></details>';
+}
+function neuralReview(c){
+ if(!c?.days?.length)return '';
+ const table=(headers,rows)=>'<table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
+ const line=(s,r)=>`<tr class="${r.actual===1&&r.i!=null?'is-wolf':''}"><th>${s}</th><td>${percent(r.base)}</td><td>${percent(r.net)}</td><td>${percent(r.fit)}</td></tr>`;
+ const day=d=>{
+  const scores=d.scores.map(x=>x.toFixed(3));
+  const sort=[...d.seats].sort((a,b)=>b.fit-a.fit);
+  return `<details><summary>${d.day}日目　推定誤差 ${scores[0]} → ${scores[2]}</summary>
+   <h4>各席が人狼である確率</h4>
+   ${table(['生存者','現行','単独','補正'],sort.map(r=>line(names[r.i]+(r.actual?' 狼':''),r)))}
+   <p>誤差　現行 ${scores[0]} ／ 単独 ${scores[1]} ／ 補正 ${scores[2]}</p>
+   <h4>実際の初票に付けた確率</h4>
+   ${table(['投票者 → 投票先','現行','単独','補正'],d.votes.map(r=>line(names[r.actor]+' → '+names[r.actual],r)))}
+   <small>投票の表では実際に投じた先の確率が高いほど、その票をよく予測できました。人間の票は対象外です。</small>
+  </details>`;
+ };
+ return `<details class="neural"><summary>深層学習で人狼と票を読む</summary>
+ <p>初票を開く前に、全員に見える情報だけで予測しました。研究用の予測は対局中の判断に使っていません。</p>
+ <p><b>現行</b>　実戦版の公開推理<br><b>単独</b>　高速対戦で学んだニューラルネット<br><b>補正</b>　現行とニューラルネットを通常対戦で追加学習した結果</p>
+ <small>各日の数値は生存者についての人狼確率のブライアスコア。小さいほど正確です。狼の印は終局後に付けた正解です。</small>
+ ${c.days.map(day).join('')}<small>Phase 81 ・ ${esc(c.model)}</small></details>`;
+}
+function forecastReview(c){
+ if(!c?.rows?.length)return '';
+ const score=(rows,key)=>(rows.reduce((s,r)=>s+r[key].brier,0)/rows.length).toFixed(3);
+ const one=p=>p.top.map(i=>names[i]).join('・')+'（実際の投票先に '+percent(p.assigned)+'）';
+ const daily=[...new Set(c.rows.map(r=>r.day))].map(day=>{
+  const rows=c.rows.filter(r=>r.day===day);
+  return `<details><summary>${day}日目　${score(rows,'before')} → ${score(rows,'after')}</summary>`+
+   rows.map(r=>`<div class="history"><b>${names[r.actor]}の初票 → ${names[r.actual]}</b>
+   <p>従来の予測　${one(r.before)}<br>学習後の予測　${one(r.after)}</p></div>`).join('')+'</details>';
+ }).join('');
+ return `<details class="forecast"><summary>学習前後の投票予測</summary>
+ <p>この村の予測誤差　${score(c.rows,'before')} → ${score(c.rows,'after')}</p>
+ <p>公開情報から初票の開票前に予測しました。各日の数値はAIの投票に対するブライアスコアで、小さいほど正確です。</p>
+ <p>${c.active?'学習後の予測をAIの判断に使用。':'学習後の予測は比較のみ。'}同じ場面での比較なので、対局の勝率差は分かりません。</p>
+ ${daily}<small>モデル　${esc(c.model)}</small></details>`;
+}
+function motiveReview(rows){
+ if(!rows?.length)return '';
+ const heading=p=>p.question?names[p.actor]+'が問い直す直前（#'+p.question+'）':'初回投票の予測';
+ return '<details class="motives"><summary>投票宣言と本心の見立て</summary>'+
+ '<p>公開情報から立てた仮説です。数値は宣言先への投票予測で、嘘の確率ではありません。</p>'+
+ rows.map(p=>`<div class="history"><b>${p.day}日目 #${p.ref}　${names[p.speaker]} → ${names[p.target]}</b>
+ <p>${heading(p)}<br>${esc(p.mode)}<br>${label(p.fact)}${label(p.rival)}</p>
+ <p>宣言を通常どおり扱うと ${percent(p.literal)}<br>別の意図も考慮すると ${percent(p.forecast)}</p>
+ <p>${p.reply?'その後　'+label(p.reply)+'<br>':''}実際の初票　${names[p.actual]??'開票なし'}</p></div>`).join('')+
+ '<p>初票が違っても、ブラフか心変わりかは判別できません。</p></details>';
+}
+function persuasionReview(review,seat){
+ const rows=(review.persuasion||[]).filter(p=>p.actor===seat);
+ if(!rows.length)return '';
+ const method={preserve:'能力役を残す',inspect:'占い先を指定する',verify:'霊能と照合する',delay:'狐勝ちを避ける',survive:'吊り余裕を比べる',pressure:'疑う根拠を示す',defend:'提案を維持する',concede:'提案を撤回する'};
+ return '<details class="persuasion"><summary>誰をどう説得しようとしたか</summary>'+
+ rows.map(p=>`<h3>${p.day}日目 #${p.number}　${names[p.listener]}へ</h3>
+ <p>注目した発言は #${p.ref}（${esc(p.focus)}）。<br>狙い　${esc(p.aim)}<br>選んだ対応　${method[p.kind]}</p>
+ ${p.cues.length?'<p>相手の考えを推測した手がかり<br>'+p.cues.map(c=>'#'+c.number+'　'+esc(c.basis)+(c.subject==null?'':'（'+names[c.subject]+'）')).join('<br>')+'</p>':''}
+ <p>発言直前に予想した相手の投票先<br>${names[p.target]} ${percent(p.vote)} ／ ${names[p.other]} ${percent(p.alternative)}<br>
+ 実際の初票　${names[p.actual]??'記録なし'}</p>`).join('')+
+ '<p>ほかの投票先は省略。発言後の初票だけでは、説得の効果は判定できません。</p></details>';
+}
 function thoughts(){
  const s=game,ds=s.review.decisions.filter(d=>d.actor===reviewSeat);
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
- ${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
- `<p class="secret">${habits[reviewSeat]}</p>`+
+ ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
+ ${neuralReview(s.review.neural)}${forecastReview(s.review.calibration)}${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ `<p class="secret">${habits[reviewSeat]}</p>`+persuasionReview(s.review,reviewSeat)+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
   const q=d.perspective;
@@ -326,7 +517,8 @@ function thoughts(){
   ${q?`<p>予想被票 ${q.pressure.toFixed(1)}票${q.trust==null?'':' ／ 申告の信用 '+percent(q.trust)}</p>`:''}
   ${d.memory?`<p>${d.memory.proposal==null?'候補の宣言なし':'議論で挙げた候補　'+names[d.memory.proposal]}<br>判断　${label(d.memory.private_reason)}</p>
   <p class="secret">${d.memory.cover?'本音を隠す説明案':'村での説明案'}　${label(d.memory.account)}</p>`:''}
-  ${d.adjustments.map(a=>`<p>${label(a.reason)}</p>`).join('')}
+  ${deliberationReview(d)}${horizonReview(d)}${revisionReview(d)}${argumentReview(d)}${socialReview(d)}
+  ${d.adjustments.filter(a=>a.code!=="horizon"||a.target===d.target).map(a=>`<p>${label(a.reason)}</p>`).join('')}
   <details><summary>候補別の先読み結果（各${d.samples}試行）</summary>
   ${d.ranking.map(o=>`<div class="between"><span>${o.target===d.target?'◎ ':''}${names[o.target]??'見送り'}</span>${Math.round(o.win*d.samples)}勝 / ${d.samples}回（${percent(o.win)}）</div>`).join('')}</details>
   ${q?.observers?.length?`<details><summary>自分への投票を予想</summary>${q.observers.map(o=>`<div class="between"><span>${names[o.seat]}</span>${percent(o.vote)}</div>`).join('')}</details>`:''}
@@ -350,6 +542,7 @@ function controls(){
  if(s.phase==='day'&&me){
    tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼'+(s.unanswered.length?' '+s.unanswered.length:''),s.unanswered.length?'primary':'light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
    btn('vote',s.own_vote==null?'投票':'投票済','light',s.own_vote==null?'':'disabled')}</div>
+   ${s.clarify==null?'':'<div class="line">'+btn('confirm-call:'+s.clarify,names[s.clarify]+'に投票すると再宣言','light')+btn('drop-call','宣言を撤回','light')+'</div>'}
    <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>
    <small id="interpret" role="status" hidden></small>`;
  }
@@ -407,7 +600,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1','momokuri-76.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -416,9 +609,9 @@ function showMeaning({preview:p,serial}){
  const hint=$('interpret');
  if(serial!==previewSerial||!hint||pending)return;
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
-  suspect:'疑いを表明',support:'信頼を表明',nominate:'吊り候補を提案',vote:'投票を依頼',
+  suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',fox:'狐の指摘',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1','momokuri-76.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;
@@ -469,7 +662,7 @@ worker.onmessage=({data})=>{
  if(game.replay&&!prev?.replay)tab='log';
  if(action.type==='pov'&&game.pov!==null&&tab!=='thoughts')tab='private';
  if(action.type==='whisper')tab='private';
- if(action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
+ if(action.type==='argue'||action.type==='speak'||action.type==='claim'||action.type==='rebut'||action.type==='challenge')tab='log';
  if(action.type==='step'&&game.phase==='day'&&prev?.phase==='night')tab='log';
  if(blockAuto())auto=false;
  render();schedule();
@@ -525,9 +718,16 @@ function responses(){
     <select aria-label="候補を選ぶ">${seatOpts(picks)}</select><button class="light">${counter?'対案を出す':'候補を答える'}</button></form>`:''}</div>`;
  }).join('');
 }
+function debateForm(){
+ const issues=new Set(game.objections||[]);
+ const buttons=game.arguments.map((text,i)=>btn('argue:'+i,label(text),'wide light argument'));
+ const rows=(issues.size?'<h3>気になる前提を問い直す</h3>'+buttons.filter((_,i)=>issues.has(i)).join('')+'<h3>ほかの進行案・返答</h3>':'')+
+ buttons.filter((_,i)=>!issues.has(i)).join('');
+ modal('進行を議論する','<p>発言したい案を選んでください。投票宣言や夜の依頼とは別に、理由を添えて二つの進行を比べます。</p>'+rows);
+}
 function askForm(i=null){
  const others=game.targets;
- modal('質問・依頼',responses()+`<form id="request">
+ modal('質問・依頼',(game.arguments?.length?btn('debate','進行を議論する','dark wide'):'')+(game.commitments?btn('pledges','今日の宣言と約束','light wide'):'')+responses()+`<form id="request">
  <label for="topic">話したいこと</label><select id="topic">
  ${Object.entries({ask:'質問　誰を疑う？',opinion:'質問　この人をどう思う？',why:'質問　理由を教えて',...(game.day>=3&&journal.format!=='momokuri-11.1'?{ballot:'質問　昨日の投票理由は？'}:{}),suspect:'気になる人を挙げる',support:'信頼を伝える',nominate:'処刑候補を提案',vote:'投票を依頼',divine:'占い先を依頼',
  ...(game.variant!=='B'?{guard:'護衛先を依頼'}:{}),...(game.variant==='C'&&game.day>=3?{revive:'蘇生先を依頼'}:{}),
@@ -660,6 +860,11 @@ document.addEventListener('click',event=>{
   case 'claim':claimForm();break;
   case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
   case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
+  case 'debate':debateForm();break;
+  case 'confirm-call':send({type:'speak',text:'席'+i+'に投票する'});break;
+  case 'drop-call':send({type:'speak',text:'投票宣言を撤回する'});break;
+  case 'argue':send({type:'argue',index:i});break;
+  case 'pledges':showCommitments();break;
   case 'reply':send({type:'speak',text:v});break;
   case 'write':draft='#'+v+' 回答 ';$('text').value=draft;$('text').focus();break;
   case 'whisper':whisperForm();break;

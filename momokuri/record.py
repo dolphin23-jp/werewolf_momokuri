@@ -10,9 +10,20 @@ from .session import Session, _event, public_log
 
 from .adaptation import Trends, trends, validate
 from ._policy import CHAMPION, policy
-from .version import advanced, discovery, legacy, modern, research
+from .version import learning, skeptical, persuading, deliberating, planning, revising, judging, debating, coordinated, audited, advanced, discovery, integrated, legacy, modern, research
 
-FORMAT = "momokuri-38.1"
+FORMAT = "momokuri-76.1"
+PHASE68 = "momokuri-68.1"
+PHASE64 = "momokuri-64.1"
+PHASE60 = "momokuri-60.1"
+PHASE56 = "momokuri-56.1"
+PHASE53 = "momokuri-53.1"
+PHASE50 = "momokuri-50.1"
+PHASE47 = "momokuri-47.1"
+PHASE43 = "momokuri-43.1"
+PHASE41 = "momokuri-41.1"
+PHASE40 = "momokuri-40.1"
+PHASE38 = "momokuri-38.1"
 PHASE34 = "momokuri-34.1"
 PHASE33 = "momokuri-33.1"
 PHASE30 = "momokuri-30.1"
@@ -25,7 +36,7 @@ _FIELDS = {
     "whisper": ("text", "play", "fake_seer"),
     "nominate": ("target", "text", "trust"), "speak": ("text", "trust"),
     "claim": ("role", "night", "target", "is_wolf", "retract"),
-    "challenge": ("index",), "rebut": ("index",),
+    "argue": ("index",), "challenge": ("index",), "rebut": ("index",),
 }
 _MAX_ACTIONS = 4096
 
@@ -78,7 +89,7 @@ class Record:
             raise ValueError("村の設定を読み取れません。")
         self.setup = dict(variant=variant, seed=seed, human=human, requested=requested, samples=samples)
         self._trends = None
-        if version in (FORMAT, PHASE34) and variant == "F":
+        if version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34) and variant == "F":
             self._trends = Trends(validate([] if history is None else history))
         elif history is not None:
             raise ValueError("この対局に戦術履歴は指定できません。")
@@ -93,16 +104,38 @@ class Record:
         self._mark()
 
     def _run(self, function, *args, **kwargs):
-        current = modern.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21))
-        rules = advanced.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29))
-        explore = discovery.set(self.version in (FORMAT, PHASE34, PHASE33, PHASE30))
-        trained = policy.set(CHAMPION if self.version in (FORMAT, PHASE34, PHASE33) else None)
-        explore_orders = research.set(self.version == FORMAT)
+        current = modern.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21))
+        rules = advanced.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29))
+        explore = discovery.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30))
+        trained = policy.set(CHAMPION if self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33) else None)
+        explore_orders = research.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38))
+        minds = integrated.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40))
+        audit = audited.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41))
+        coordination = coordinated.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43))
+        debate = debating.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47))
+        judgment = judging.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50))
+        revision = revising.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53))
+        strategy = planning.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56))
+        reflection = deliberating.set(self.version in (FORMAT, PHASE68, PHASE64, PHASE60))
+        audience = persuading.set(self.version in (FORMAT, PHASE68, PHASE64))
+        motives = skeptical.set(self.version in (FORMAT, PHASE68))
+        calibration = learning.set(self.version == FORMAT)
         prior = trends.set(self._trends)
         token = legacy.set(self.version == OLD)
         try:
             return function(*args, **kwargs)
         finally:
+            learning.reset(calibration)
+            skeptical.reset(motives)
+            persuading.reset(audience)
+            deliberating.reset(reflection)
+            planning.reset(strategy)
+            revising.reset(revision)
+            judging.reset(judgment)
+            debating.reset(debate)
+            coordinated.reset(coordination)
+            audited.reset(audit)
+            integrated.reset(minds)
             research.reset(explore_orders)
             trends.reset(prior)
             policy.reset(trained)
@@ -154,12 +187,12 @@ class Record:
     @classmethod
     def restore(cls, data, progress=None):
         """Validate first and play into a fresh session. Never trust imported state fields."""
-        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
+        if not isinstance(data, dict) or data.get("format") not in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34, PHASE33, PHASE30, PHASE29, PHASE21, PREVIOUS, OLD):
             raise ValueError("このバージョンの対局記録を選んでください。")
         if (data.keys() != {"format", "setup", "actions", "pov", "position", "checksum"}
                 or not isinstance(data["setup"], dict)
                 or data["setup"].keys() != ({"variant", "seed", "human", "requested", "samples"}
-                    | ({"history"} if data["format"] in (FORMAT, PHASE34) and data["setup"].get("variant") == "F" else set()))
+                    | ({"history"} if data["format"] in (FORMAT, PHASE68, PHASE64, PHASE60, PHASE56, PHASE53, PHASE50, PHASE47, PHASE43, PHASE41, PHASE40, PHASE38, PHASE34) and data["setup"].get("variant") == "F" else set()))
                 or ("history" in data["setup"] and not isinstance(data["setup"]["history"], list))
                 or not isinstance(data["actions"], list) or len(data["actions"]) > _MAX_ACTIONS
                 or _checksum({k: v for k, v in data.items() if k != "checksum"}) != data["checksum"]):

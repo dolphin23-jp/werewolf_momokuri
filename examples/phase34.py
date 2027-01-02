@@ -10,6 +10,7 @@ from momokuri.adaptation import REFERENCE, Trends, WINDOW, observe, summarize, t
 from momokuri.evolution import scenarios
 from momokuri.record import PHASE34, PHASE33, Record
 from momokuri.session import Session
+from momokuri.version import integrated
 
 ARMS = ("old", "village", "pack", "new")
 
@@ -40,6 +41,7 @@ def play(seed, arm, rows):
             r.act({"type": "step"})
         return dict(r.session.state(), record=r.export())
     model = Trends(validate(rows), adapt_pack=arm == "pack", adapt_village=arm == "village")
+    previous = integrated.set(False)
     token = trends.set(model)
     try:
         s = Session("F", seed=seed, human=None, samples=4)
@@ -49,6 +51,7 @@ def play(seed, arm, rows):
             s.act({"type": "step"})
         return dict(s.state(), experiment=dict(seed=seed, arm=arm, history=rows))
     finally:
+        integrated.reset(previous)
         trends.reset(token)
 
 

@@ -55,6 +55,27 @@ class Council:
     inspections: tuple = ()
     trial: dict | None = None
 
+    def ballot_target(self, seat, alive, round_no):
+        """The public plan applies only to eligible first-ballot voters."""
+        if round_no == 1 and self.target in alive and seat != self.target:
+            return self.target
+        return None
+
+    def night_targets(self, role, seat, others):
+        """Legal candidates for the holder of one card, without any other cards."""
+        if role is R.HUNTER:
+            t = dict(self.guards).get(seat)
+            return frozenset({t}) if t in others else None
+        if role is R.SEER:
+            t = dict(self.inspections).get(seat)
+            if t is None and self.scan and self.scan[0] == seat:
+                t = self.scan[1]
+            if t in others:
+                return frozenset({t})
+            if 0 in others and self.testers:
+                return frozenset({0}) if seat in self.testers else frozenset(others) - {0}
+        return None
+
     def message(self):
         def seats(group):
             return "・".join(f"席{i}" for i in group)

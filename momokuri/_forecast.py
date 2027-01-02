@@ -7,13 +7,17 @@ from random import Random
 
 from ._tactics import MIN_CREDIBILITY, FoxPlan
 from .claims import active_claims, black_reports
-from .events import Ability, Action, Ballot, Dawn, Phase, Speech, View
+from .events import Ability, Action, Ballot, Dawn, Phase, View
 from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import advanced
+from .version import learning, skeptical, coordinated, audited, advanced, integrated
 from .ballot import declarations, firm
+from ._council import Council, council
+from .discovery import TOWN
+from .positions import ledger
+from .events import DialogueKind as K
 
 
 def _pick(rng: Random, seats: set[int] | frozenset[int]) -> int:
@@ -43,24 +47,40 @@ class Signals:
     contenders: frozenset[int] = frozenset()
     seers: frozenset[int] = frozenset()
     promises: frozenset[int] = frozenset()
+    tentative: frozenset[int] = frozenset()
+    joint: Council | None = None
+    orders: tuple[tuple[int, Role, int], ...] = ()
+
+    reliance: tuple[float, ...] = (1.,) * 10
+    alternatives: tuple[int | None, ...] = (None,) * 10
 
     @classmethod
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        return cls._public(public)
+        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get(), skeptical.get(), learning.get()))
+        if not coordinated.get():
+            return base
+        # council() has its own cache keyed by policy, research mode and local history.
+        joint = council(public)
+        book = ledger(public.events, public.day)
+        orders = tuple((actor, role, target)
+                       for kind, role in ((K.GUARD, Role.HUNTER), (K.DIVINE, Role.SEER),
+                                          (K.REVIVE, Role.MAGICIAN))
+                       for actor, target in book.orders(kind, public.alive).items())
+        return replace(base, joint=joint, orders=orders) if joint or orders else base
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View) -> "Signals":
+    def _public(cls, view: View, social: bool, revision: tuple[bool, bool, bool, bool]) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
         )
         votes = [None] * 10
-        for event in view.events:
-            if isinstance(event, Speech) and event.day == view.day and event.nomination is not None:
-                votes[event.actor] = event.nomination
+        calls = declarations(view)
+        for actor, call in calls.items():
+            votes[actor] = call.nomination
         reports = black_reports(view.events)
         board = perspective(view)
         trusted = frozenset(i for i in claims if (board.trust[i] or 0) >= MIN_CREDIBILITY)
@@ -69,9 +89,19 @@ class Signals:
         accused = frozenset(i for i, actors in reports.items() if actors & trusted)
         contenders = frozenset(i for i in view.alive if board.pressure[i] >= 2)
         seers = frozenset(i for i, r in claims.items() if r is Role.SEER)
-        promises = frozenset(i for i, e in declarations(view).items() if firm(e))
+        promises = frozenset(i for i, e in calls.items() if firm(e))
+        factors = [1.] * 10
+        alternatives = [None] * 10
+        if revision[2] and view.round == 1:
+            from .motivation import read
+            for actor in promises:
+                if scenario := read(view.events, view.day, actor):
+                    factors[actor] = scenario.reliance
+                    alternatives[actor] = scenario.alternative
         return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused,
-                   contenders, seers, promises)
+                   contenders, seers, promises,
+                   frozenset(calls) - promises if social else frozenset(),
+                   reliance=tuple(factors), alternatives=tuple(alternatives))
 
     @property
     def likely_targets(self) -> frozenset[int]:
@@ -89,6 +119,8 @@ class Forecast:
         self, view: View, roles: tuple[Role, ...], seed: int,
         suspects: Suspects = Suspects(), signals: Signals = Signals(),
     ) -> None:
+        self.reply = None
+        self.scenario_seed = seed
         self.suspects = suspects
         self.signals = signals
         self.advanced = advanced.get()
@@ -96,6 +128,9 @@ class Forecast:
         self.new_black = set()
         self.last_guard = {}
         self.start_day = view.day
+        self.participant = view.participant
+        self.initial_phase = view.phase
+        self.executed = None
         self.rng = Random(seed)
         self.roles = roles
         self.variant = view.variant
@@ -133,12 +168,13 @@ class Forecast:
         role = self.roles[voter]
         choices = self.alive - {voter}
         stated = self.signals.nominations[voter] if self.day == self.start_day else None
+        reliability = self.signals.reliance[voter] if voter != self.seat else 1.
         if role in (Role.WOLF, Role.SPY):
             if (role is Role.WOLF and len(self.alive) > 2 * len(wolves) + 1
                     and stated in wolves and stated in choices
                     and voter not in self.suspects.staging):
                 # A wolf who publicly named a partner may follow through.
-                if self.rng.random() < 0.75:
+                if self.rng.random() < 0.75 * reliability:
                     return stated
             choices -= wolves
         if self.known_fox and 0 in choices and role not in (Role.BAT, Role.FOX):
@@ -176,8 +212,15 @@ class Forecast:
         follow = .75
         if self.advanced:
             follow = .78 if voter in self.signals.promises else .52
-        if stated in choices and self.rng.random() < follow:
-            return stated
+            if voter in self.signals.tentative:
+                follow = .30
+        if stated in choices:
+            draw = self.rng.random()
+            if draw < follow * reliability:
+                return stated
+            alternative = self.signals.alternatives[voter]
+            if alternative in choices and draw < follow * (1+reliability)/2:
+                return alternative
         accused = self.signals.credible_black & choices
         if accused and self.rng.random() < 0.55:
             return _pick(self.rng, accused)
@@ -195,7 +238,7 @@ class Forecast:
     def ballot(self, round_no: int, choice: int | None) -> Preference | None:
         """Predict all voters, including possible changes of vote after a tie."""
         wolves = {i for i in self.alive if self.roles[i] is Role.WOLF}
-        for _ in range(round_no, 5):
+        for current_round in range(round_no, 5):
             front = set()
             if self.previous:
                 tally = Counter(self.previous.values())
@@ -205,8 +248,17 @@ class Forecast:
                 front = {i for i in self.alive if self.pressure[i] >= 2}
             votes = {}
             for voter in sorted(self.alive):
+                # Use only the sampled voter's own role and the public agreement.
+                # A human participant is not controlled by the automated policy.
+                joint = self.signals.joint
+                agreed = None
+                if (joint and self.day == self.start_day and voter != self.participant
+                        and self.roles[voter] in TOWN):
+                    agreed = joint.ballot_target(voter, self.alive, current_round)
                 if choice is not None and voter == self.seat:
                     votes[voter] = choice
+                elif agreed is not None:
+                    votes[voter] = agreed
                 elif (voter in self.previous and self.previous[voter] in front
                       and ((round_no == 4 and voter in self.steady) or self.rng.random() < 0.60)):
                     votes[voter] = self.previous[voter]
@@ -215,7 +267,8 @@ class Forecast:
             self.pressure = Counter(votes.values())
             top = self.pressure.most_common(2)
             if len(top) == 1 or top[0][1] > top[1][1]:
-                self.alive -= {top[0][0]}
+                self.executed = top[0][0]
+                self.alive -= {self.executed}
                 self.previous = {}
                 return None
             self.previous = votes
@@ -245,11 +298,39 @@ class Forecast:
             # A player with few votes is harder to remove during the day.
             a, b = _pick(rng, targets), _pick(rng, targets)
             attack = a if self.pressure[a] <= self.pressure[b] else b
+            if self.reply and self.reply.deny and self.day == self.start_day:
+                eligible = self.alive - wolves
+                if self.known_fox:
+                    eligible -= {0}
+                victim = self.reply.raid(self.executed, eligible, Random(self.scenario_seed ^ 0xDA7A))
+                if victim is not None:
+                    attack = victim
 
-        guards, divinations = {}, {}
+        guards, divinations, redirects = {}, {}, {}
         depart, revive = False, None
         for seat in sorted(self.alive):
             role = self.roles[seat]
+            if (seat not in (actor, self.participant) and self.day == self.start_day
+                    and self.day >= 2 and role in (Role.HUNTER, Role.SEER, Role.MAGICIAN)):
+                joint = self.signals.joint
+                allowed = None
+                if joint and (self.initial_phase is Phase.NIGHT or self.executed == joint.target):
+                    allowed = joint.night_targets(role, seat, self.alive - {seat})
+                if not allowed:
+                    for who, ability_role, target in self.signals.orders:
+                        if (who == seat and ability_role is role and seat != target
+                                and (target in self.alive) != (role is Role.MAGICIAN)):
+                            allowed = {target}
+                            break
+                if allowed:
+                    t = next(iter(allowed)) if len(allowed) == 1 else _pick(rng, allowed)
+                    if role is Role.HUNTER:
+                        guards[seat] = t
+                    elif role is Role.SEER:
+                        divinations[seat] = t
+                    else:
+                        revive = t
+                    continue
             if role is Role.SEER:
                 others = self.alive - {seat}
                 unexamined = others - self.readings[seat].keys()
@@ -269,6 +350,12 @@ class Forecast:
                     safe = others - self.suspects.wolves - self.suspects.foxes
                     others = safe or others
                 claimed = others & self.signals.likely_targets
+                if (self.reply and self.reply.counter and self.day == self.start_day
+                        and actor in wolves and (cover := others.intersection(self.reply.watched))):
+                    # Public case only. The hunter cannot see the chosen attack.
+                    # Still consume the baseline guard draws so other actors
+                    # get the same random stream in both continuations.
+                    redirects[seat] = _pick(Random(self.scenario_seed + seat), cover)
                 if self.advanced and seat != actor:
                     prior = self.last_guard.get(seat)
                     if prior in others and rng.random() < .68:
@@ -299,6 +386,7 @@ class Forecast:
                     wait = self.advanced and self.day == 2 and not urgent
                     depart = not wait and not fox and (urgent or rng.random() < 0.35)
 
+        guards.update(redirects)
         report = resolve(
             self.roles, self.alive, self.day, self.rules, rng, attack=attack,
             divinations=divinations, guards=guards, revive=revive, depart=depart,
@@ -321,6 +409,8 @@ class Forecast:
         if self.advanced:
             self.last_guard = {} if missing else dict(report.guards)
             self._disclose(report.divinations)
+            if self.reply and self.day == self.start_day and self.executed is not None:
+                self.new_black.update(self.reply.disputed(self.executed, self.alive, self.roles, rng))
         self.day += 1
 
     def _disclose(self, readings):
