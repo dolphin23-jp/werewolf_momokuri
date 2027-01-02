@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import skeptical, persuading, deliberating, revising, judging, debating, coordinated, integrated, research
+from .version import learning, skeptical, persuading, deliberating, revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -68,6 +68,7 @@ class Session:
         self._plans = []
         self._predictions = []
         self._forecasts = []
+        self._calibration = []
         self._probe = None
         self._reviewed_day = None
         self._debate_checked = None
@@ -108,6 +109,9 @@ class Session:
             outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
+            if self._calibration:
+                from .learning import review as model_review
+                review["calibration"] = model_review(view.events, self._calibration)
             if self._forecasts:
                 review["motives"] = motivation.review(view.events, self._forecasts)
             if self._predictions:
@@ -483,6 +487,9 @@ class Session:
         self._partner.clear()
 
     def _ballot(self):
+        if learning.get() and self.game.round == 1:
+            from .learning import snapshot
+            self._calibration.extend(snapshot(replace(self.game.view(), participant=self.human)))
         if skeptical.get() and self.game.round == 1:
             self._forecasts.extend(motivation.at_ballot(self.game.view()))
         orders, _, memories = self._orders()

@@ -26,6 +26,8 @@ debating = ContextVar("phase47", default=False)
 
 judging = ContextVar("phase50", default=False)
 
+learning = ContextVar("phase76", default=False)
+
 skeptical = ContextVar("phase68", default=False)
 
 persuading = ContextVar("phase64", default=False)

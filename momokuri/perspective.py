@@ -10,7 +10,8 @@ from .events import Ballot, Phase, Speech, View
 from .inference import infer
 from .roles import Role
 from .positions import pledge, positions
-from .version import skeptical, coordinated, audited, integrated
+from ._model76 import VOTE_ENABLED
+from .version import learning, skeptical, coordinated, audited, integrated
 
 
 @dataclass(frozen=True)
@@ -53,12 +54,14 @@ def _rounded(value):
     return None if value is None else round(value, 3)
 
 
-def perspective(view: View, *, literal=False) -> Perspective:
+def perspective(view: View, *, literal=False, learned=None) -> Perspective:
     """Use a pre-reveal snapshot. Strip private fields before even forming the cache key."""
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
+    enabled = (learning.get() and VOTE_ENABLED) if learned is None else learned
+    enabled = enabled and not literal and view.phase == Phase.VOTING and view.round == 1
     return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
-                             requested_silence=False, minutes=0), integrated.get(), (audited.get(), coordinated.get(), skeptical.get() and not literal))
+                             requested_silence=False, minutes=0), integrated.get(), (audited.get(), coordinated.get(), skeptical.get() and not literal, enabled))
 
 
 def _tilt(probability, factor):
@@ -68,7 +71,7 @@ def _tilt(probability, factor):
 
 
 @lru_cache(maxsize=48)
-def _estimate(view: View, social: bool, revision: tuple[bool, bool, bool]) -> Perspective:
+def _estimate(view: View, social: bool, revision: tuple[bool, bool, bool, bool]) -> Perspective:
     # One public inference for the entire board. Do not cache its roster masks.
     belief = infer(view)
     living = sorted(view.alive)
@@ -166,4 +169,8 @@ def _estimate(view: View, social: bool, revision: tuple[bool, bool, bool]) -> Pe
 
     rows = tuple(estimate(i) for i in living)
     pressure = tuple(sum(row.votes[j] for row in rows) for j in range(10))
-    return Perspective(rows, pressure, baseline, plan)
+    board = Perspective(rows, pressure, baseline, plan)
+    if revision[3]:
+        from .learning import calibrate
+        return calibrate(view, board, belief)
+    return board

@@ -12,7 +12,7 @@ from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import skeptical, coordinated, audited, advanced, integrated
+from .version import learning, skeptical, coordinated, audited, advanced, integrated
 from .ballot import declarations, firm
 from ._council import Council, council
 from .discovery import TOWN
@@ -58,7 +58,7 @@ class Signals:
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get(), skeptical.get()))
+        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get(), skeptical.get(), learning.get()))
         if not coordinated.get():
             return base
         # council() has its own cache keyed by policy, research mode and local history.
@@ -72,7 +72,7 @@ class Signals:
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View, social: bool, revision: tuple[bool, bool, bool]) -> "Signals":
+    def _public(cls, view: View, social: bool, revision: tuple[bool, bool, bool, bool]) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)

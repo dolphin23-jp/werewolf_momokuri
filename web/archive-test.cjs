@@ -183,6 +183,14 @@ async function run(browser) {
   await open(endFile);
   await page.waitForFunction(()=>game?.replay?.index===0);
   assert.deepEqual(await advance('result'),result);
+  const forecast=result.review.calibration;
+  assert.ok(forecast.active && forecast.rows.length);
+  assert.ok(forecast.rows.every(row=>row.actor!==result.human));
+  await click('tab:thoughts');
+  await page.locator('.forecast > summary').click();
+  await page.locator('.forecast details summary').first().click();
+  assert.match(await page.locator('.forecast').innerText(),/この村の予測誤差/);
+  assert.match(await page.locator('.forecast').innerText(),/実際の投票先/);
   assert.deepEqual(errors,[]);
   console.log('PASS 途中保存・再読込・破損検出・早期投票・発言参照・リプレイ・視点・終局記録',result.outcome.side);
   await page.close();

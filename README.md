@@ -21,6 +21,12 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 69〜76　自動対戦からの学習と評価
+
+[初票予測の採用条件、終局までの戦略比較、再現方法](docs/phase76.md) ・ [評価結果](docs/metrics76.json)
+
+新規対局は学習済みの初票予測を使います。終局後の「思考」→「学習前後の投票予測」で各日の予測と実票を比較できます。通常プレイには学習用の依存関係も外部通信も不要です。
+
 ## Phase 65〜68　宣言と行動から推測する本心・ブラフ・誘導
 
 [宣言を疑う条件と利害の再検討、比較用の対局と再現手順](docs/phase68.md)

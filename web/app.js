@@ -442,6 +442,22 @@ function argumentReview(d){
    '<p class="secret">利害　'+label(j.interest)+'<br>意図の仮説　'+label(j.intent)+'</p></div>';
  }).join('')+'<p>進行案の直接加点を外すと '+names[before]+'、実際の初票は '+names[d.target]+'。議論と先読みの結果は固定して比較しています。</p></details>';
 }
+function forecastReview(c){
+ if(!c?.rows?.length)return '';
+ const score=(rows,key)=>(rows.reduce((s,r)=>s+r[key].brier,0)/rows.length).toFixed(3);
+ const one=p=>p.top.map(i=>names[i]).join('・')+'（実際の投票先に '+percent(p.assigned)+'）';
+ const daily=[...new Set(c.rows.map(r=>r.day))].map(day=>{
+  const rows=c.rows.filter(r=>r.day===day);
+  return `<details><summary>${day}日目　${score(rows,'before')} → ${score(rows,'after')}</summary>`+
+   rows.map(r=>`<div class="history"><b>${names[r.actor]}の初票 → ${names[r.actual]}</b>
+   <p>従来の予測　${one(r.before)}<br>学習後の予測　${one(r.after)}</p></div>`).join('')+'</details>';
+ }).join('');
+ return `<details class="forecast"><summary>学習前後の投票予測</summary>
+ <p>この村の予測誤差　${score(c.rows,'before')} → ${score(c.rows,'after')}</p>
+ <p>公開情報から初票の開票前に予測しました。各日の数値はAIの投票に対するブライアスコアで、小さいほど正確です。</p>
+ <p>${c.active?'学習後の予測をAIの判断に使用。':'学習後の予測は比較のみ。'}同じ場面での比較なので、対局の勝率差は分かりません。</p>
+ ${daily}<small>モデル　${esc(c.model)}</small></details>`;
+}
 function motiveReview(rows){
  if(!rows?.length)return '';
  const heading=p=>p.question?names[p.actor]+'が問い直す直前（#'+p.question+'）':'初回投票の予測';
@@ -470,7 +486,7 @@ function thoughts(){
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
  ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
- ${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${forecastReview(s.review.calibration)}${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+persuasionReview(s.review,reviewSeat)+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
@@ -562,7 +578,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1','momokuri-76.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -573,7 +589,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1','momokuri-76.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;

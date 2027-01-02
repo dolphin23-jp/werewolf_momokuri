@@ -1,0 +1,71 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桃栗人狼 ｜ 投票予測の検証</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f4ec;color:#203734;font:16px/1.75 system-ui,sans-serif}main{max-width:930px;margin:auto;padding:22px 4vw 50px}header{background:#153f39;color:#fff;padding:34px 0}header div{max-width:930px;margin:auto;padding:0 4vw}header b{color:#ffcc98;letter-spacing:.13em;font-size:13px}h1{font-size:clamp(25px,4.5vw,38px);margin:6px 0;line-height:1.45}h2{font-size:21px;margin-top:1.8em;line-height:1.5}section{background:white;padding:16px;border-radius:10px;border:1px solid #daddd7;margin:10px 0}p{margin:9px 0}small{color:#50665f}button,select{padding:9px 11px;background:white;border:1px solid #b2c8be;color:#153f39;border-radius:7px;font:inherit;margin:3px;max-width:100%}button{cursor:pointer}button[aria-pressed=true]{background:#19564a;color:white}button:disabled{opacity:.45}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:clamp(12px,2vw,15px)}td,th{text-align:right;padding:7px 3px;border-bottom:1px solid #e4e9e4}th:first-child,td:first-child{text-align:left}th{color:#4e655b;font-weight:500}.bad{color:#a43f1b}.good{color:#146c53}i{display:block;height:6px;border-radius:2px;margin:4px 0;background:#acb8b5}i+i{background:#19765e}tr.active{background:#fff0d8}#bars td:nth-child(2){width:34%}#summary{font-weight:bold}#buttons{margin:6px -3px}b{font-weight:650}#nav{display:flex;align-items:center;flex-wrap:wrap}#cases{flex:1;min-width:160px}footer{margin-top:2em;color:#526861;font-size:14px}summary{cursor:pointer}
+</style>
+<header><div><b>桃栗人狼　 /　 PHASE 76</b><h1>学習後、誰の票を読めたか</h1>
+88局を学習48局・選定16局・最終評価24局に分けて比較</div></header>
+<main>Phase 68 のAI同士の対戦から、各日の初票が開く前に公開情報を記録しました。採用したのはAIの投票先を予測するモデルです。人狼の推定と投票戦略の候補は研究用に残しました。
+<h2>01　配役ごとの違い</h2>
+<div id="buttons"></div>
+<section><table><thead><tr><th>初票予測</th><th>従来</th><th>学習後</th><th>判定</th></tr></thead><tbody id="metrics"></tbody></table>
+<p id="summary"></p><small>誤差と対数損失は小さいほど良く、的中率は大きいほど良い値です。各村を等しく重み付けし、同率首位は等分しました。配役別は各6局です。</small></section>
+<h2>02　実際の初票で確かめる</h2>
+<section>
+<label>絞り込み <select id="filter"><option>すべての初票</option><option>実際の票に高い確率を付けた</option><option>実際の票に低い確率を付けた</option></select></label>
+<div id="nav"><button id="prev">前</button><select id="cases" aria-label="対局と投票者"></select><button id="next">次</button></div>
+<p id="actor"></p><table><thead><tr><th>候補</th><th>従来と学習後</th><th>従来</th><th>学習後</th></tr></thead><tbody id="bars"></tbody></table>
+<small>上の灰色が従来、下の緑が学習後。背景色のある行が実際の票です。どちらも同じ開票前の盤面を使っています。</small>
+</section>
+<h2>03　新しい予測でプレイするとどうなるか</h2>
+<p>別の12配牌で新旧を各1回ずつ終局まで対戦させました。下の数値は新AIの実際の初票を、従来と学習後のモデルでそれぞれ予測した誤差です。上の絞り込みとは独立しています。</p>
+<section><table><thead><tr><th>配牌</th><th>初日の変更票</th><th>従来</th><th>学習後</th><th>勝者 旧→新</th></tr></thead><tbody id="transfer"></tbody></table>
+<p id="extra"></p>
+<small>初日の変更票は、同じ配牌の新旧対局で最初の投票先が変わった人数。以降は別の展開になり得ます。全員が切り替わる比較で、個別の陣営の勝率向上は証明できません。</small></section>
+<h2>04　採用を見送った候補</h2>
+<section id="other"></section>
+<footer>学習と評価は端末外の研究工程で実施。閲覧中の通信や対局データの収集はありません。詳しい条件は同梱の phase76.md を参照してください。</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const el=id=>document.getElementById(id),names=['村長','モモ','レオン','リリィ','シオン','ガルド','ノエル','ルカ','ツバキ','フィン'];
+const num=x=>x.toFixed(4), pct=x=>(x*100).toFixed(1)+'%', side={village:'村',wolves:'狼',fox:'狐',draw:'分'};
+const tr=(cells,cl='')=>'<tr class="'+cl+'">'+cells.map(x=>'<td>'+x+'</td>').join('')+'</tr>';
+const delta=r=>{const [,a,b]=r[5].find(e=>e[0]===r[4]);return b-a};
+let v='',rows=[];
+function select(key){
+ v=key;
+ for(const btn of el('buttons').children)btn.setAttribute('aria-pressed',btn.value===v);
+ const m=v?data.test.vote.variants[v]:data.test.vote;
+ el('metrics').innerHTML=[['対数損失','logloss'],['ブライアスコア','brier'],['首位の的中率','accuracy']].map(([label,k])=>{
+ const a=m.before[k],b=m.after[k],acc=k==='accuracy',fmt=acc?pct:num;
+ const ok=acc?b>a:b<a;
+ return tr([label,fmt(a),fmt(b),'<b class="'+(ok?'good':'bad')+'">'+(ok?'改善':'悪化')+'</b>'])}).join('');
+ el('summary').textContent=({B:'対数損失はほぼ横ばい。的中率とブライアスコアは悪化。',F:'確率の誤差は減った一方、首位の的中率は低下。','':'全体では改善。特殊Bの結果には注意が必要です。'})[key]||'3指標とも改善。各配役の標本はまだ少数です。';
+ filter();
+}
+function filter(){
+ const k=el('filter').selectedIndex;
+ rows=data.rows.filter(r=>(!v||r[0]===v)&&(!k||(k===1?delta(r)>0:delta(r)<0)));
+ el('cases').replaceChildren(...rows.map(([a,s,d,i],n)=>new Option(a+' '+s+'  '+d+'日目 '+names[i]+'  ('+(n+1)+'/'+rows.length+')',n)));
+ draw();
+}
+function draw(){
+ const n=el('cases').selectedIndex;
+ el('prev').disabled=n<=0;el('next').disabled=n>=rows.length-1;
+ if(n<0){el('actor').textContent='該当なし';el('bars').innerHTML='';return}
+ const [a,s,d,i,j,p]=rows[n];
+ el('actor').textContent=names[i]+' → '+names[j]+'　実際の票に付けた確率は '+(100*delta(rows[n])).toFixed(1)+' ポイント変化';
+ el('bars').innerHTML=p.map(([t,x,y])=>tr([names[t],'<i style="width:'+100*x+'%"></i><i style="width:'+100*y+'%"></i>',pct(x),pct(y)],j===t?'active':'')).join('');
+}
+for(const key of ['','A','B','C','F']){const b=document.createElement('button');b.value=key;b.textContent=key?'特殊'+key:'全体';b.onclick=()=>select(key);el('buttons').append(b)}
+el('filter').onchange=filter;el('cases').onchange=draw;
+for(const [id,step] of [['prev',-1],['next',1]])el(id).onclick=()=>{el('cases').selectedIndex+=step;draw()};
+select('');
+const t=data.transfer;
+el('transfer').innerHTML=t.games.map(g=>tr([g.variant+' '+g.seed,g.opening_changes,num(g.before.brier),num(g.after.brier),side[g.old_side]+'→'+side[g.side]])).join('');
+el('extra').textContent='平均のブライアスコア '+num(t.before.brier)+' → '+num(t.after.brier)+' ／ 対数損失 '+num(t.before.logloss)+' → '+num(t.after.logloss);
+const {wolf,policy}=data.test;
+el('other').innerHTML='<b>人狼の推定</b>　対数損失 '+num(wolf.before.logloss)+' → '+num(wolf.after.logloss)+'。改善幅の95%区間がゼロをまたぎました。<p><b>村側の投票</b>　即時決着の効用 '+num(policy.before.utility)+' → '+num(policy.after.utility)+'。高いほど良い指標で、最終評価では悪化しました。ほかの票を固定して自分の票だけを変え、即勝利を+1、即敗北を−1、続行を0とした値です。</p>';
+</script></html>

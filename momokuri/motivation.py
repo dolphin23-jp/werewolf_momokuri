@@ -204,7 +204,7 @@ def snapshot(view, items):
     from .perspective import perspective
     if not items:
         return []
-    typical, guarded = perspective(view, literal=True), perspective(view)
+    typical, guarded = perspective(view, literal=True), perspective(view, learned=False)
     return [dict(day=view.day, speaker=r.speaker, ref=r.number, mode=r.mode, fact=r.fact,
                  rival=r.rival, target=r.declared, literal=typical.observer(r.speaker).votes[r.declared],
                  forecast=guarded.observer(r.speaker).votes[r.declared])
