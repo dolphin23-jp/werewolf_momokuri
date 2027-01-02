@@ -69,6 +69,7 @@ class Session:
         self._predictions = []
         self._forecasts = []
         self._calibration = []
+        self._neural = []
         self._probe = None
         self._reviewed_day = None
         self._debate_checked = None
@@ -112,6 +113,8 @@ class Session:
             if self._calibration:
                 from .learning import review as model_review
                 review["calibration"] = model_review(view.events, self._calibration)
+                from .neural import review as neural_review
+                review["neural"] = neural_review(self._neural,view.events,g.roles)
             if self._forecasts:
                 review["motives"] = motivation.review(view.events, self._forecasts)
             if self._predictions:
@@ -489,7 +492,12 @@ class Session:
     def _ballot(self):
         if learning.get() and self.game.round == 1:
             from .learning import snapshot
-            self._calibration.extend(snapshot(replace(self.game.view(), participant=self.human)))
+            from .neural import observe
+            from .perspective import perspective
+            public = replace(self.game.view(), participant=self.human)
+            self._calibration.extend(snapshot(public))
+            board = perspective(public)
+            self._neural.append(observe(public,board,board.public_wolf,self.human))
         if skeptical.get() and self.game.round == 1:
             self._forecasts.extend(motivation.at_ballot(self.game.view()))
         orders, _, memories = self._orders()

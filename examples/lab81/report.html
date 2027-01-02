@@ -1,0 +1,79 @@
+<!doctype html><html lang="ja"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>桃栗人狼　深層学習の検証室</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#183646;background:#f6f3ea;font:16px/1.7 system-ui,sans-serif}
+header{background:#143949;color:#fff;padding:28px 0 32px}main,header div{max-width:884px;margin:auto;padding:0 4vw}main{padding-bottom:50px}
+h1{font-size:clamp(23px,5vw,36px);line-height:1.4;margin:5px 0}header b{font-size:13px;letter-spacing:.16em;color:#faca95}
+h2{font-size:21px;margin:34px 0 10px}p{margin:8px 0 13px}section{border:1px solid #d5dddd;background:white;border-radius:12px;padding:clamp(10px,2vw,20px);margin:10px 0}
+button,select{background:white;color:#143949;font:inherit;padding:8px 10px;border:1px solid #9fb7ba;border-radius:7px;margin:3px;cursor:pointer;max-width:100%}
+button[aria-pressed=true]{background:#145660;color:white}#filter{display:flex;flex-wrap:wrap;margin:6px -3px}
+table{width:100%;border-collapse:collapse;font-size:clamp(12px,2vw,15px);font-variant-numeric:tabular-nums}
+td,th{text-align:right;border-bottom:1px solid #dee3e1;padding:7px 3px}th{font-weight:500;color:#43616b}td:first-child,th:first-child{text-align:left}
+.focus{background:#e1f1eb;font-weight:650}.wolf{background:#fff0d9}small{font-size:14px;color:#4d6468}
+i{display:block;background:#2e7d78;border-radius:3px;height:5px;margin:4px 0 0 auto}
+#inspector td:nth-child(4){width:20%}#inspector td:nth-child(5){width:24%}
+#hint{font-weight:600;color:#135757}summary{cursor:pointer}footer{margin-top:24px;color:#4d6468;font-size:14px}
+</style>
+<header><div><b>桃栗人狼　/　PHASE 81</b><h1>人狼を見抜く手がかりは何か</h1>
+高速対戦 40,000局　／　通常対戦 88局　／　独立評価 40局（通常対戦の内数）</div></header>
+<main>
+<h2>01　どの方式が正確だったか</h2>
+<p>高速対戦で人物間の関係を学び、通常のAI同士の対局で補正しました。下の表は学習にも候補選定にも使わなかった通常版40局です。配役を選ぶと、その10局に絞れます。</p>
+<div id="filter"></div>
+<section><table><thead><tr><th>方式</th><th>人狼の損失 ↓</th><th>初票の損失 ↓</th><th>的中率 ↑</th></tr></thead><tbody id="scores"></tbody></table>
+<p id="hint"></p>
+<small>対数損失は低いほど正確です。的中率は初票の投票先が首位の予測と一致した割合。同率首位は等分し、各村の成績を同じ重みで集計しました。</small>
+<details><summary>比較条件を確認する</summary>
+<p>現行はPhase76。深層単独はグラフニューラルネットの予測です。通常版の36局で補正を学習し、12局で設定を選びました。「補正のみ」は現行と公開特徴を使い、「深層＋補正」はさらにニューラルネットの出力と内部表現を使います。</p>
+<p>全40局での「深層＋補正」の改善幅の95%区間は、現行比で人狼推定 +0.0082〜+0.0656、初票 +0.0012〜+0.0505。「補正のみ」との比較ではどちらもゼロをまたぎ、深層学習自体の上乗せ効果は未確定です。</p></details></section>
+<h2>02　同じ盤面で証拠を隠してみる</h2>
+<p>人狼の推定と、実際に投じた票の予測を切り替えられます。現行の推理を固定し、補正モデルに渡す情報の一部を隠すと、予測はどう動くでしょうか。</p>
+<section>
+<label>配牌 <select id="game"></select></label><label>日付 <select id="day"></select></label><br>
+<select aria-label="予測対象" id="mode"><option>人狼である確率</option><option>実際の初票に付けた確率</option></select>
+<select aria-label="隠す情報" id="mask"><option>能力結果の報告を隠す</option><option>過去の投票先を隠す</option><option>投票宣言と指名を隠す</option></select>
+<table id="inspector"><thead><tr><th id="label">生存者</th><th>現行</th><th>深層単独</th><th>深層＋補正</th><th>隠した後</th></tr></thead><tbody id="rows"></tbody></table>
+<p id="change"></p><small>色付きの行は人狼。右端は選んだ入力欄の値だけをゼロにした結果です。発言回数や現行の推理には情報が残ります。発言自体を取り消した対局の結果や、説得の因果効果は表していません。</small></section>
+<h2>03　リプレイで議論に戻る</h2>
+<p>同梱のゲームで「対局記録」から特殊A 812004、B 812025、C 812022、F 812007 のJSONを開けます。終局後は「思考」から「深層学習で人狼と票を読む」を選んでください。</p>
+<footer>研究用の予測は実戦の行動に影響しません。結果はすべて端末内で表示されます。</footer>
+</main>
+<script>
+const data=/*DATA*/;
+const $=id=>document.getElementById(id),names=['村長','モモ','レオン','リリィ','シオン','ガルド','ノエル','ルカ','ツバキ','フィン'];
+const pct=x=>(x*100).toFixed(1)+'%', num=x=>x.toFixed(4);
+const tr=(arr,c='')=>'<tr class="'+c+'">'+arr.map(s=>'<td>'+s+'</td>').join('')+'</tr>';
+const bar=x=>pct(x)+'<i style="width:'+x*100+'%"></i>';
+let games=[];
+function inspect(){
+ const d=games[$('game').selectedIndex].days[$('day').selectedIndex],isVote=$('mode').selectedIndex;
+ const k=isVote?'vote':'wolf',m=$('mask').selectedIndex+3;
+ $('label').textContent=isVote?'実際の票':'生存者';
+ $('rows').innerHTML=d.seats.map(s=>{
+  const a=s[k],t=names[s.i]+(isVote?' → '+names[s.actual]:s.truth?' 狼':'');
+  return tr([t,pct(a[0]),pct(a[1]),bar(a[2]),bar(a[m])],s.truth?'wolf':'');
+ }).join('');
+ const ranked=d.seats.map(s=>[s.i,s[k][m]-s[k][2]]).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1]));
+ const [i,x]=ranked[0];$('change').textContent=Math.abs(x)<.0005?'この入力を隠しても、表示上の変化はほとんどありません。':'変化が最も大きい席　'+names[i]+'　'+(x>0?'+':'')+(100*x).toFixed(1)+' ポイント';
+}
+function setDays(){
+ $('day').replaceChildren(...games[$('game').selectedIndex].days.map(d=>new Option(d.day+'日目')));
+ inspect();
+}
+function show(v){
+ for(const b of $('filter').children)b.setAttribute('aria-pressed',String(b.value===v));
+ const methods={base:'現行',graph:'深層単独',control:'補正のみ',deep:'深層＋補正'};
+ $('scores').innerHTML=Object.entries(methods).map(([k,label])=>{
+  const r=data.results[k],a=v?r.by_variant[v]:r.average;
+  return tr([label,num(a.wolf_loss),num(a.vote_loss),pct(a.vote_hit)],k==='deep'?'focus':'');
+ }).join('');
+ $('hint').textContent=({A:'特殊Aでは人狼推定の損失が現行より増えました。',C:'特殊Cでは初票の損失が現行より増えました。','':'全体では補正により改善。深層学習だけの貢献は未確定です。'})[v]||'人狼推定と初票予測の損失がともに現行より減りました。';
+ games=data.games.filter(g=>!v||g.variant===v);
+ $('game').replaceChildren(...games.map(g=>new Option(g.variant+' '+g.seed)));
+ $('game').selectedIndex=games.findIndex(g=>[812004,812025,812022,812007].includes(g.seed));
+ setDays();
+}
+for(const v of ['','A','B','C','F']){const b=document.createElement('button');b.textContent=v?'特殊'+v:'全体';b.value=v;b.onclick=()=>show(v);$('filter').append(b)}
+$('game').onchange=setDays;for(const k of ['day','mode','mask'])$(k).onchange=inspect;show('');
+</script></html>

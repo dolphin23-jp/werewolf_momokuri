@@ -21,6 +21,12 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 77〜81　高速対戦と深層学習
+
+[高速4万局・通常88局の実験結果と再現手順](docs/phase81.md)
+
+終局後の「思考」→「深層学習で人狼と票を読む」で、現行の公開推理・ニューラルネット・追加学習後の予測を比較できます。研究用の予測は対局中の投票や戦略に影響しません。
+
 ## Phase 69〜76　自動対戦からの学習と評価
 
 [初票予測の採用条件、終局までの戦略比較、再現方法](docs/phase76.md) ・ [評価結果](docs/metrics76.json)

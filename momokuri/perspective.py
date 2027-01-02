@@ -29,6 +29,7 @@ class Perspective:
     pressure: tuple[float, ...]
     trust: tuple[float | None, ...]
     plan: FoxPlan | None
+    public_wolf: tuple[float, ...] = ()
 
     def observer(self, seat: int) -> Observer:
         for row in self.observers:
@@ -169,7 +170,7 @@ def _estimate(view: View, social: bool, revision: tuple[bool, bool, bool, bool])
 
     rows = tuple(estimate(i) for i in living)
     pressure = tuple(sum(row.votes[j] for row in rows) for j in range(10))
-    board = Perspective(rows, pressure, baseline, plan)
+    board = Perspective(rows, pressure, baseline, plan, tuple(wolves.get(i,0.) for i in range(10)))
     if revision[3]:
         from .learning import calibrate
         return calibrate(view, board, belief)

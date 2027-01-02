@@ -442,6 +442,28 @@ function argumentReview(d){
    '<p class="secret">利害　'+label(j.interest)+'<br>意図の仮説　'+label(j.intent)+'</p></div>';
  }).join('')+'<p>進行案の直接加点を外すと '+names[before]+'、実際の初票は '+names[d.target]+'。議論と先読みの結果は固定して比較しています。</p></details>';
 }
+function neuralReview(c){
+ if(!c?.days?.length)return '';
+ const table=(headers,rows)=>'<table><thead><tr>'+headers.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
+ const line=(s,r)=>`<tr class="${r.actual===1&&r.i!=null?'is-wolf':''}"><th>${s}</th><td>${percent(r.base)}</td><td>${percent(r.net)}</td><td>${percent(r.fit)}</td></tr>`;
+ const day=d=>{
+  const scores=d.scores.map(x=>x.toFixed(3));
+  const sort=[...d.seats].sort((a,b)=>b.fit-a.fit);
+  return `<details><summary>${d.day}日目　推定誤差 ${scores[0]} → ${scores[2]}</summary>
+   <h4>各席が人狼である確率</h4>
+   ${table(['生存者','現行','単独','補正'],sort.map(r=>line(names[r.i]+(r.actual?' 狼':''),r)))}
+   <p>誤差　現行 ${scores[0]} ／ 単独 ${scores[1]} ／ 補正 ${scores[2]}</p>
+   <h4>実際の初票に付けた確率</h4>
+   ${table(['投票者 → 投票先','現行','単独','補正'],d.votes.map(r=>line(names[r.actor]+' → '+names[r.actual],r)))}
+   <small>投票の表では実際に投じた先の確率が高いほど、その票をよく予測できました。人間の票は対象外です。</small>
+  </details>`;
+ };
+ return `<details class="neural"><summary>深層学習で人狼と票を読む</summary>
+ <p>初票を開く前に、全員に見える情報だけで予測しました。研究用の予測は対局中の判断に使っていません。</p>
+ <p><b>現行</b>　実戦版の公開推理<br><b>単独</b>　高速対戦で学んだニューラルネット<br><b>補正</b>　現行とニューラルネットを通常対戦で追加学習した結果</p>
+ <small>各日の数値は生存者についての人狼確率のブライアスコア。小さいほど正確です。狼の印は終局後に付けた正解です。</small>
+ ${c.days.map(day).join('')}<small>Phase 81 ・ ${esc(c.model)}</small></details>`;
+}
 function forecastReview(c){
  if(!c?.rows?.length)return '';
  const score=(rows,key)=>(rows.reduce((s,r)=>s+r[key].brier,0)/rows.length).toFixed(3);
@@ -486,7 +508,7 @@ function thoughts(){
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
  ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
- ${forecastReview(s.review.calibration)}${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${neuralReview(s.review.neural)}${forecastReview(s.review.calibration)}${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+persuasionReview(s.review,reviewSeat)+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{

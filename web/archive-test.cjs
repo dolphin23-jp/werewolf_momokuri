@@ -187,6 +187,12 @@ async function run(browser) {
   assert.ok(forecast.active && forecast.rows.length);
   assert.ok(forecast.rows.every(row=>row.actor!==result.human));
   await click('tab:thoughts');
+  assert.ok(result.review.neural.days.length);
+  assert.ok(result.review.neural.days.every(d=>d.votes.every(v=>v.actor!==result.human)));
+  await page.locator('.neural > summary').click();
+  await page.locator('.neural details summary').first().click();
+  assert.match(await page.locator('.neural').innerText(),/各席が人狼である確率/);
+  assert.match(await page.locator('.neural').innerText(),/実際の初票に付けた確率/);
   await page.locator('.forecast > summary').click();
   await page.locator('.forecast details summary').first().click();
   assert.match(await page.locator('.forecast').innerText(),/この村の予測誤差/);
