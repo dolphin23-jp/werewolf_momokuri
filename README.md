@@ -21,6 +21,10 @@ npm run build
 
 [操作と検証](docs/browser.md) ・ [ゲーム進行API](docs/session.md) ・ [AI設計書](docs/ai-design.md) ・ [他席の視点と戦略](docs/perspective.md)
 
+## Phase 65〜68　宣言と行動から推測する本心・ブラフ・誘導
+
+[宣言を疑う条件と利害の再検討、比較用の対局と再現手順](docs/phase68.md)
+
 ## Phase 61〜64　相手の前提に合わせた説得と反論
 
 [相手の発言から論拠を選ぶ仕組み、同じ提案への異議、分岐を試す手順](docs/phase64.md)

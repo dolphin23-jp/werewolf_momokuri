@@ -12,7 +12,7 @@ from .night import resolve
 from .outcome import Preference, evaluate
 from .perspective import perspective
 from .roles import Role
-from .version import coordinated, audited, advanced, integrated
+from .version import skeptical, coordinated, audited, advanced, integrated
 from .ballot import declarations, firm
 from ._council import Council, council
 from .discovery import TOWN
@@ -51,11 +51,14 @@ class Signals:
     joint: Council | None = None
     orders: tuple[tuple[int, Role, int], ...] = ()
 
+    reliance: tuple[float, ...] = (1.,) * 10
+    alternatives: tuple[int | None, ...] = (None,) * 10
+
     @classmethod
     def from_view(cls, view: View) -> "Signals":
         public = replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
                          requested_silence=False)
-        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get()))
+        base = cls._public(public, integrated.get(), (audited.get(), coordinated.get(), skeptical.get()))
         if not coordinated.get():
             return base
         # council() has its own cache keyed by policy, research mode and local history.
@@ -69,7 +72,7 @@ class Signals:
 
     @classmethod
     @lru_cache(maxsize=32)
-    def _public(cls, view: View, social: bool, revision: tuple[bool, bool]) -> "Signals":
+    def _public(cls, view: View, social: bool, revision: tuple[bool, bool, bool]) -> "Signals":
         claims = active_claims(view.events)
         powers = frozenset(
             i for i, role in claims.items() if role in (Role.SEER, Role.MEDIUM, Role.MAGICIAN)
@@ -87,9 +90,18 @@ class Signals:
         contenders = frozenset(i for i in view.alive if board.pressure[i] >= 2)
         seers = frozenset(i for i, r in claims.items() if r is Role.SEER)
         promises = frozenset(i for i, e in calls.items() if firm(e))
+        factors = [1.] * 10
+        alternatives = [None] * 10
+        if revision[2] and view.round == 1:
+            from .motivation import read
+            for actor in promises:
+                if scenario := read(view.events, view.day, actor):
+                    factors[actor] = scenario.reliance
+                    alternatives[actor] = scenario.alternative
         return cls(powers, frozenset(reports), tuple(votes), trusted, board.plan, accused,
                    contenders, seers, promises,
-                   frozenset(calls) - promises if social else frozenset())
+                   frozenset(calls) - promises if social else frozenset(),
+                   reliance=tuple(factors), alternatives=tuple(alternatives))
 
     @property
     def likely_targets(self) -> frozenset[int]:
@@ -156,12 +168,13 @@ class Forecast:
         role = self.roles[voter]
         choices = self.alive - {voter}
         stated = self.signals.nominations[voter] if self.day == self.start_day else None
+        reliability = self.signals.reliance[voter] if voter != self.seat else 1.
         if role in (Role.WOLF, Role.SPY):
             if (role is Role.WOLF and len(self.alive) > 2 * len(wolves) + 1
                     and stated in wolves and stated in choices
                     and voter not in self.suspects.staging):
                 # A wolf who publicly named a partner may follow through.
-                if self.rng.random() < 0.75:
+                if self.rng.random() < 0.75 * reliability:
                     return stated
             choices -= wolves
         if self.known_fox and 0 in choices and role not in (Role.BAT, Role.FOX):
@@ -201,8 +214,13 @@ class Forecast:
             follow = .78 if voter in self.signals.promises else .52
             if voter in self.signals.tentative:
                 follow = .30
-        if stated in choices and self.rng.random() < follow:
-            return stated
+        if stated in choices:
+            draw = self.rng.random()
+            if draw < follow * reliability:
+                return stated
+            alternative = self.signals.alternatives[voter]
+            if alternative in choices and draw < follow * (1+reliability)/2:
+                return alternative
         accused = self.signals.credible_black & choices
         if accused and self.rng.random() < 0.55:
             return _pick(self.rng, accused)

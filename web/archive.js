@@ -9,7 +9,7 @@ function loadSlots(){
   try{
    const saved=JSON.parse(localStorage.getItem(storagePrefix+slot));
    const data=saved?.record;
-   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
+   slots[slot]=['momokuri-11.1','momokuri-15.1','momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(data?.format)&&data.setup&&Array.isArray(data.position)
     &&Array.isArray(data.actions)&&Number.isFinite(saved.at)?saved:null;
   }catch{slots[slot]=null;storageWarning=true}
  }
@@ -133,7 +133,7 @@ function loadTrends(){
  }catch{storageWarning=true}
 }
 function rememberTrends(action,prev,after,record){
- if(!record||prev?.outcome||!after.outcome||after.replay||!['momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(record.format)
+ if(!record||prev?.outcome||!after.outcome||after.replay||!['momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(record.format)
    ||['start','restore','result','frame','pov'].includes(action.type))return;
  const row=after.review?.adaptation?.sample;
  if(!validSample(row))return;

@@ -526,6 +526,13 @@ def decide(
         advisers = readings
         if revising.get():
             advisers = [r for r in readings if not r.committed or not revision.vote_basis(view, r.other, belief)]
+        from .version import skeptical
+        if skeptical.get():
+            from .motivation import read
+            # A public pledge with a competing explanation is not an
+            # independent recommendation. Do not penalise its target either.
+            advisers = [r for r in advisers if not r.committed or
+                        not ((scenario := read(view.events, view.day, r.other)) and scenario.uncertain)]
         for target, amount in recommendations(advisers).items():
             if target in targets and amount:
                 priority[target] += amount

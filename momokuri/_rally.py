@@ -3,7 +3,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from ._plan import Plan, Tactic
-from .version import coordinated
+from .version import coordinated, skeptical
 from .ballot import declarations, firm
 from .claims import records
 from .events import Ballot, Dawn, DialogueKind, Phase, Speech, View
@@ -52,6 +52,12 @@ def rally(view: View) -> Rally | None:
         return None
     calls = declarations(view)
     outsiders = {i: e for i, e in calls.items() if i in view.alive - pack and e.nomination in view.alive}
+    if skeptical.get():
+        # Don't launch a coordinated rescue relying on a vote whose own
+        # public justification points elsewhere.
+        from .motivation import read
+        outsiders = {i: e for i, e in outsiders.items()
+                     if not ((r := read(view.events, view.day, i)) and r.reliance < .5)}
     tally = Counter(e.nomination for e in outsiders.values())
     exposed = max(sorted(pack), key=tally.__getitem__)
     if tally[exposed] < 2:
@@ -84,6 +90,11 @@ def rally(view: View) -> Rally | None:
                  and e.day == view.day - 1), {})
 
     def score(t):
+        if skeptical.get():
+            def support(i, e):
+                scenario = read(view.events, view.day, i)
+                return (1 + .25 * firm(e)) * (scenario.reliance if scenario else 1.)
+            return sum(support(i, e) for i, e in outsiders.items() if e.nomination == t)
         return sum(1 + .25 * firm(e) - .35 * (i in prior and cast.get(i) != prior[i])
                    for i, e in outsiders.items() if e.nomination == t)
 

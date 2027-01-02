@@ -9,7 +9,7 @@ from functools import lru_cache
 from math import log2
 
 from . import judgment, deliberation, persuasion
-from .version import judging, planning, deliberating, persuading
+from .version import skeptical, judging, planning, deliberating, persuading
 from .claims import NAMES, records
 from .events import Argument, Ballot, Speech
 from .inference import infer
@@ -221,13 +221,20 @@ def reasons(view, t, other, board, ref):
 
 def render(view, a):
     if isinstance(a, persuasion.Objection):
-        return persuasion.question(a)
+        return persuasion.question(view, a)
     if persuading.get() and a.kind in ("defend", "concede"):
         return persuasion.response(view, a)
     if a.kind in ("concede", "defend"):
         return deliberation.response_text(view, a)
     if a.kind == "challenge":
-        return judgment.challenge(view, _turns(view)[-1][1])
+        last = _turns(view)[-1][1]
+        text = judgment.challenge(view, last)
+        if skeptical.get():
+            from .motivation import read
+            stance = read(view.events, view.day, last.actor)
+            if stance and stance.conflict == a.reply_to:
+                text = f"席{last.actor}、#{stance.number}の席{stance.declared}への投票宣言と順番が違うね。" + text
+        return text
     t, other = a.target, a.alternative
     stories = records(view.events)
     reports = _reports(stories, other if a.kind == "question" else t)
@@ -363,6 +370,8 @@ def turn(view):
     if judging.get() and last.argument.kind not in ("challenge", "question", "defend", "concede"):
         objection = judgment.challenge(view, last)
         personal = persuasion.personal_objection(view, last_number, last) if persuading.get() else None
+        if personal and personal.concern == "motive" and objection:
+            personal = None  # Prefer a concrete procedural fault.
         if (personal or objection) and view.seat not in (last.argument.target, last.argument.alternative):
             assessment = judgment.assess(view, belief, routes(view, belief), last_number, last)
             if not assessment.delta:

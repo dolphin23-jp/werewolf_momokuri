@@ -3,7 +3,7 @@
 from dataclasses import asdict, replace
 from random import Random
 
-from . import debate, judgment, revision
+from . import motivation, debate, judgment, revision
 from .autoplay import _attack
 from ._council import address, council
 from ._policy import policy
@@ -18,7 +18,7 @@ from .rebuttal import propose_rebuttal, replies
 from .roles import Role
 from .reports import report as research_report
 from .positions import ledger
-from .version import persuading, deliberating, revising, judging, debating, coordinated, integrated, research
+from .version import skeptical, persuading, deliberating, revising, judging, debating, coordinated, integrated, research
 from .strategy import Move, _options, decide
 from .talk import propose_claim, propose_plan, reaction
 from .votes import describe, vote_reasons
@@ -67,6 +67,8 @@ class Session:
         self._decisions = []
         self._plans = []
         self._predictions = []
+        self._forecasts = []
+        self._probe = None
         self._reviewed_day = None
         self._debate_checked = None
         self._estimates = {}
@@ -106,6 +108,8 @@ class Session:
             outcome = {"side": view.outcome.side, "winners": sorted(view.outcome.winners)}
             review = {"reports": [asdict(r) for r in g.reports], "departed": sorted(g.departed),
                       "decisions": self._decisions, "plans": self._plans}
+            if self._forecasts:
+                review["motives"] = motivation.review(view.events, self._forecasts)
             if self._predictions:
                 from .persuasion import review as persuasion_review
                 review["persuasion"] = persuasion_review(view.events, self._predictions)
@@ -137,6 +141,10 @@ class Session:
             v = self._ai_view(self.human)
             options = debate.choices(v)
             state["arguments"] = [debate.render(v, a) for a in options]
+            if self._probe and self._probe[0] == view.day:
+                _, n, t = self._probe
+                if not any(e.actor == self.human for e in ledger(view.events, view.day).speeches[n:]):
+                    state["clarify"] = t
             if persuading.get():
                 from .persuasion import Objection
                 state["objections"] = [i for i, a in enumerate(options) if isinstance(a, Objection)]
@@ -267,6 +275,22 @@ class Session:
                 speaker = self._ai_view(case[1].actor)
                 a = answer(speaker, *case)
                 return self._argument(speaker, a, debate.render(speaker, a))
+        if (skeptical.get() and views and g.minutes >= 120 and self.human in g.alive
+                and (not self._probe or self._probe[0] != g.day)):
+            public = g.view()
+            book = ledger(public.events, g.day)
+            # Reserve at most one clarification turn per day. No peeking at
+            # whether the player has already submitted a sealed ballot.
+            if (book.speeches and book.speeches[-1].actor == self.human
+                    and not book.speeches[-1].argument):
+                r = motivation.read(public.events, g.day, self.human)
+                if r and r.uncertain and len(book.speeches) in (r.number, r.conflict):
+                    speaker = next((i for i in order if i != r.declared), order[0])
+                    n = len(book.speeches)+1
+                    self._probe = (g.day, n, r.declared)
+                    prediction, = motivation.snapshot(public, [r])
+                    self._forecasts.append(dict(prediction, question=n, actor=speaker))
+                    return g.speak(speaker, r.probe())
         if address(g, order, opening=True, participant=self.human):
             self._opening = True
             return
@@ -459,6 +483,8 @@ class Session:
         self._partner.clear()
 
     def _ballot(self):
+        if skeptical.get() and self.game.round == 1:
+            self._forecasts.extend(motivation.at_ballot(self.game.view()))
         orders, _, memories = self._orders()
         for actor, target in orders[Move.VOTE].items():
             self.game.vote(actor, target, memory=memories.get(actor))

@@ -128,7 +128,7 @@ def answer(view, n, e):
     keep = bool(argument_case(view, n, a, issue[2])[0] if issue else backup(view, n, a))
     if keep and dict(view.known_roles)[view.seat] in VILLAGE:
         b = infer(view)
-        if issue and issue[2].concern in ("source", "honest"):
+        if issue and issue[2].concern in ("source", "honest", "motive"):
             board = conditional_board(view, issue[2], b)
             keep = board is not None and independent_margin(board, a) >= 0
         else:

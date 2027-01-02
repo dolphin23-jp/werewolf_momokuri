@@ -11,7 +11,7 @@ from ._japanese import parse_dialogue
 from ._council import council, active
 from .claims import active_claims, black_reports, records
 from .positions import ledger, positions
-from .version import deliberating, coordinated, audited, advanced, integrated, legacy, modern
+from .version import skeptical, deliberating, coordinated, audited, advanced, integrated, legacy, modern
 from .ballot import VILLAGE, guide, shortlist, rationale
 from .events import Ability, Ballot, Dawn, Dialogue, DialogueKind, Phase, Speech, View
 from .game import Game
@@ -128,6 +128,10 @@ def _render(view, msg):
                 raise ValueError("回答拒否では対象を指定できません。")
             return lead + "今は答えを伏せておくよ。", None
         if kind is K.DISSENT:
+            if skeptical.get() and request is K.VOTE:
+                from .motivation import request_concern
+                if doubt := request_concern(view.events, view.day, to, target):
+                    return lead + "今は票を合わせないよ。" + doubt, None
             return lead + "その案には反対だよ。" + _objection(view, request, target), None
         if kind is K.COUNTER:
             if target not in view.alive or target == actor:
@@ -258,6 +262,11 @@ def _outside_opinions(view, target, requester, choices):
             continue
         if any(c.target == target for c in reports.get(speaker, ())):
             continue
+        if skeptical.get():
+            from .motivation import read
+            r = read(view.events, view.day, speaker)
+            if r and r.conflict:
+                continue
         votes += sign
     return 0.06 * max(-2, min(2, votes))
 
@@ -354,6 +363,15 @@ def _respond(view, number, speech, choices):
             else:
                 nudge = _outside_opinions(view, target, speech.actor, choices)
                 agree = risk < 0.30 and belief.hostility(target) + nudge >= 0.50
+                if (skeptical.get() and agree and advice and not advice.certain
+                        and advice.joint is None and not advice.plan):
+                    from .motivation import request_concern
+                    if request_concern(view.events, view.day, speech.actor, target):
+                        # Can I justify this commitment without the requester's
+                        # report or the support they may have mobilised?
+                        independent = infer(view, omit_testimony=speech.actor)
+                        agree = (independent.hostility(target) >= .5
+                                 and independent.execution_risks()[target].fox_win < .30)
     return reply(number, speech, K.AGREE if agree else K.DISSENT)
 
 

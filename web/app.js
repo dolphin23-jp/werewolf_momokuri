@@ -442,6 +442,17 @@ function argumentReview(d){
    '<p class="secret">利害　'+label(j.interest)+'<br>意図の仮説　'+label(j.intent)+'</p></div>';
  }).join('')+'<p>進行案の直接加点を外すと '+names[before]+'、実際の初票は '+names[d.target]+'。議論と先読みの結果は固定して比較しています。</p></details>';
 }
+function motiveReview(rows){
+ if(!rows?.length)return '';
+ const heading=p=>p.question?names[p.actor]+'が問い直す直前（#'+p.question+'）':'初回投票の予測';
+ return '<details class="motives"><summary>投票宣言と本心の見立て</summary>'+
+ '<p>公開情報から立てた仮説です。数値は宣言先への投票予測で、嘘の確率ではありません。</p>'+
+ rows.map(p=>`<div class="history"><b>${p.day}日目 #${p.ref}　${names[p.speaker]} → ${names[p.target]}</b>
+ <p>${heading(p)}<br>${esc(p.mode)}<br>${label(p.fact)}${label(p.rival)}</p>
+ <p>宣言を通常どおり扱うと ${percent(p.literal)}<br>別の意図も考慮すると ${percent(p.forecast)}</p>
+ <p>${p.reply?'その後　'+label(p.reply)+'<br>':''}実際の初票　${names[p.actual]??'開票なし'}</p></div>`).join('')+
+ '<p>初票が違っても、ブラフか心変わりかは判別できません。</p></details>';
+}
 function persuasionReview(review,seat){
  const rows=(review.persuasion||[]).filter(p=>p.actor===seat);
  if(!rows.length)return '';
@@ -459,7 +470,7 @@ function thoughts(){
  const moves=s.review.plans.filter(p=>p.actor===reviewSeat&&p.tactic);
  return `<p>各席の判断時点の記録。襲撃先は各狼の提案です。候補の数値は、簡略化した先読みで本人が勝った割合です。少数の試行では大きく変動します。</p>
  ${s.review.commitments?.length?'<details><summary>宣言と実行を照合</summary>'+s.review.commitments.map(b=>'<h3>'+b.day+'日目</h3>'+commitments(b,b.day,true)).join('')+'</details>':''}
- ${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
+ ${motiveReview(s.review.motives)}${researchReview(s.review.research)}${trendReview(s.review.adaptation)}${openingReview(s.review.search)}${endgameReview(s.review)}<select aria-label="判断を見たい席" id="review-seat">${seatOpts(ids.filter(i=>i!==s.human),reviewSeat)}</select>`+
  `<p class="secret">${habits[reviewSeat]}</p>`+persuasionReview(s.review,reviewSeat)+
  moves.map(p=>`<p class="secret">${p.day}日目　${({rally:'対抗候補への票合わせ',defend:'擁護',bus:'身内切り',feud:'偽装対立',distance:'ライン切り',decoy:'誘導',split:'対立の利用'})[p.tactic]||'提案'}　→ ${names[p.target]}</p>`).join('')+
  (ds.map(d=>{
@@ -493,6 +504,7 @@ function controls(){
  if(s.phase==='day'&&me){
    tools=`<div class="line tools">${btn('claim','CO','light')+btn('ask','質問・依頼'+(s.unanswered.length?' '+s.unanswered.length:''),s.unanswered.length?'primary':'light')+btn('challenge','指摘・反論','light',(!s.challenges.length&&!s.replies.length)?'disabled':'')+
    btn('vote',s.own_vote==null?'投票':'投票済','light',s.own_vote==null?'':'disabled')}</div>
+   ${s.clarify==null?'':'<div class="line">'+btn('confirm-call:'+s.clarify,names[s.clarify]+'に投票すると再宣言','light')+btn('drop-call','宣言を撤回','light')+'</div>'}
    <form id="say" class="flex"><input id="text" autocomplete="off" spellcheck="false" placeholder="発言する（例　席3、誰を疑う？）" aria-label="発言" maxlength="240" value="${esc(draft)}"><button class="dark" aria-label="送信">${icon('send')}</button></form>
    <small id="interpret" role="status" hidden></small>`;
  }
@@ -550,7 +562,7 @@ function previewSpeech(){
  const serial=++previewSerial, hint=$('interpret'), text=seatText(draft);
  if(!hint)return;
  hint.hidden=true;
- if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(journal?.format))return;
+ if(!text||pending||!['momokuri-21.1','momokuri-29.1','momokuri-30.1','momokuri-33.1','momokuri-34.1','momokuri-38.1','momokuri-40.1','momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(journal?.format))return;
  previewTimer=setTimeout(()=>{
   if(serial===previewSerial&&!pending&&$('interpret'))worker.postMessage({type:'interpret',text,serial});
  },160);
@@ -561,7 +573,7 @@ function showMeaning({preview:p,serial}){
  const kinds={ask:'疑う相手を質問',why:'根拠を質問',opinion:'印象を質問',ballot:'昨日の投票理由を質問',
   suspect:'疑いを表明',support:'信頼を表明',nominate:'投票宣言',vote:'投票を依頼（自分の投票宣言なし）',
   agree:'賛成',dissent:'反対',answer:'回答',refuse:'保留',counter:'対案',follow:'提案に同意',
-  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
+  pp:'PPを提案',withdraw:'投票宣言を撤回',fox:['momokuri-41.1','momokuri-43.1','momokuri-47.1','momokuri-50.1','momokuri-53.1','momokuri-56.1','momokuri-60.1','momokuri-64.1','momokuri-68.1'].includes(journal?.format)?'狐の指摘（投票宣言なし）':'狐の指摘・投票宣言',divine:'占いを依頼',guard:'護衛を依頼',revive:'蘇生を依頼'};
  hint.textContent=p.message||(p.kind?[kinds[p.kind],p.to!=null?names[p.to]+'へ':'',names[p.target]].filter(Boolean).join('　'):
   '自由文として記録します。AIに伝えるには「質問・依頼」も使えます。');
  hint.hidden=false;
@@ -811,6 +823,8 @@ document.addEventListener('click',event=>{
   case 'retract':send({type:'claim',role:game.claims[game.human],retract:true});break;
   case 'contact':case 'ask':askForm(a==='contact'?i:null);break;
   case 'debate':debateForm();break;
+  case 'confirm-call':send({type:'speak',text:'席'+i+'に投票する'});break;
+  case 'drop-call':send({type:'speak',text:'投票宣言を撤回する'});break;
   case 'argue':send({type:'argue',index:i});break;
   case 'pledges':showCommitments();break;
   case 'reply':send({type:'speak',text:v});break;

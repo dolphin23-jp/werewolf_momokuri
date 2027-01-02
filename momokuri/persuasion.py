@@ -6,6 +6,8 @@ are computed at decision time and kept out of the live journal.
 from dataclasses import asdict, dataclass
 from functools import lru_cache
 
+from .version import skeptical
+from . import motivation
 from .claims import records
 from .events import Argument, Ballot, DialogueKind as K
 from .positions import ledger
@@ -25,7 +27,7 @@ class Address(Argument):
     number: int = 0
 
 
-LABEL = dict(honest="○を吊る代償", source="判定の信用", safety="残りの吊り数", denial="判定役の襲撃",
+LABEL = dict(motive="誘導の利害", honest="○を吊る代償", source="判定の信用", safety="残りの吊り数", denial="判定役の襲撃",
              ability="能力役の保全", check="明日の照合", fox="狐勝ちの回避",
              evidence="疑いの根拠", interest="提案者の利害", order="処刑の順序")
 
@@ -61,12 +63,19 @@ def objections(view, n, e):
     readers = exposure(view, a)
     if len(readers) == 1:
         options.append(ask("denial", readers[0]))
-    if e.actor == other:
+    if skeptical.get() and motivation.interest(view.events, view.day, e.actor, a):
+        options.append(ask("motive", e.actor))
+    elif e.actor == other:
         options.append(ask("interest"))
     return options
 
 
-def question(a):
+def question(view, a):
+    if a.concern == "motive":
+        old = ledger(view.events, view.day).speeches[a.reply_to-1].argument
+        concern = motivation.interest(view.events, view.day, a.source, old)
+        fact = "自分が助かる案だよね。" if a.source == a.alternative else concern.fact
+        return f"席{a.source}、" + fact + concern.challenge
     t, o = a.target, a.alternative
     return {
         "honest": f"席{a.source}が真で席{t}が○だとしても、席{o}より先に吊る価値がある？",
@@ -175,7 +184,7 @@ def fit(a, cue, observer, stories):
         trust = observer.trust[o]
         if trust is not None and trust < .1 and subject != o:
             return 0.
-    matches = {"honest": ("survive", "delay"), "safety": ("survive", "delay"), "denial": ("survive", "preserve", "pressure"),
+    matches = {"motive": ("verify", "survive", "delay"), "honest": ("survive", "delay"), "safety": ("survive", "delay"), "denial": ("survive", "preserve", "pressure"),
                "ability": ("preserve", "inspect"), "check": ("verify", "inspect"),
                "fox": ("delay",), "evidence": ("pressure", "verify"), "interest": ("verify", "survive"),
                "order": ("survive", "verify", "inspect", "preserve"), "source": ("survive", "delay", "inspect", "preserve")}
@@ -199,6 +208,11 @@ def select(view, feasible):
         for listener in sorted(view.alive - {view.seat, t}):
             row = board.observer(listener)
             signals = cues(view, listener, t, o)
+            scenario = motivation.read(view.events, view.day, listener) if skeptical.get() else None
+            if scenario and scenario.uncertain:
+                # Do not build an appeal on an outward commitment that
+                # might be bait. Look for independent common ground.
+                signals = [c for c in signals if c.number not in (scenario.number, scenario.conflict)]
             if not signals:
                 continue
             # Address likely opposition or undecided voters, not a locked-in ally.
@@ -222,6 +236,8 @@ def select(view, feasible):
                     effective = min(effective, speech_merit(view, a, alt, alt))
             if effective <= 0:
                 continue
+            if scenario and scenario.uncertain and a.kind == "pressure":
+                continue
             rank = effective * reach * match
             if best is None or rank > best[0]:
                 best = rank, Address(**asdict(a), listener=listener, concern=cue.concern, number=cue.number)
@@ -231,7 +247,8 @@ def select(view, feasible):
 def address_text(view, a, body):
     e = ledger(view.events, view.day).speeches[a.number-1]
     if a.concern == "order" and e.nomination is not None:
-        opening = f"席{e.nomination}を挙げていたけど、"
+        opening = (f"席{e.nomination}を挙げていたね。" if skeptical.get()
+                   else f"席{e.nomination}を挙げていたけど、")
     elif a.concern == "source" and e.claim:
         opening = "判定が割れているから、別の面から考えたい。"
     elif e.trust is not None or (e.dialogue and e.dialogue.kind == K.SUPPORT):
@@ -272,6 +289,8 @@ def personal_objection(view, n, e):
             return q
         if q.concern == "source" and any(c.concern == "source" and c.subject == q.source for c in signals):
             return q
+    if skeptical.get():
+        return next((q for q in objections(view, n, e) if q.concern == "motive"), None)
     return None
 
 
@@ -316,7 +335,7 @@ def conditional_board(view, objection, belief):
     """
     from .inference import infer
     from .debate import routes
-    if objection.concern == "source":
+    if objection.concern in ("source", "motive"):
         branch = infer(view, omit_testimony=objection.source)
     else:
         branch = belief.assuming_story(objection.source)
@@ -350,6 +369,17 @@ def argument_case(view, ref, old, objection):
         if board[o].danger > board[t].danger+.01 and independent_margin(board, old) >= 0:
             return prefix+f"それでも今夜一人減るなら席{o}吊りの方が村負けの危険が高い。", None
         return None, prefix+f"その場合に席{t}を犠牲にしてまで席{o}を残す根拠が足りない。"
+    if issue == "motive":
+        # Ask whether this order survives even if the beneficiary is
+        # advocating it for selfish reasons. No self-corroboration.
+        board = without_report(public(view), who)
+        margin = independent_margin(board, old)
+        citation_text = citation(view, t, exclude=(who,))
+        if margin >= 0 and board[t].danger + .01 < board[o].danger:
+            return f"私の申告を外しても、席{o}を先に吊る方が明日までに村が負けやすい。", None
+        if margin >= 0 and citation_text:
+            return "私以外の根拠を挙げるよ。" + citation_text, None
+        return None, f"私の立場を抜きにすると席{t}を先にする理由が足りない。"
     if issue == "source":
         board = without_report(public(view), who)
         line = f"席{who}の申告をいったん割り引くと、"

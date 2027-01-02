@@ -10,7 +10,7 @@ from .events import Ballot, Phase, Speech, View
 from .inference import infer
 from .roles import Role
 from .positions import pledge, positions
-from .version import coordinated, audited, integrated
+from .version import skeptical, coordinated, audited, integrated
 
 
 @dataclass(frozen=True)
@@ -53,12 +53,12 @@ def _rounded(value):
     return None if value is None else round(value, 3)
 
 
-def perspective(view: View) -> Perspective:
+def perspective(view: View, *, literal=False) -> Perspective:
     """Use a pre-reveal snapshot. Strip private fields before even forming the cache key."""
     if not isinstance(view, View) or view.phase is Phase.ENDED:
         raise ValueError("expected a pre-reveal View")
     return _estimate(replace(view, seat=None, known_roles=(), private=(), vote_memory=(), own_vote=None,
-                             requested_silence=False, minutes=0), integrated.get(), (audited.get(), coordinated.get()))
+                             requested_silence=False, minutes=0), integrated.get(), (audited.get(), coordinated.get(), skeptical.get() and not literal))
 
 
 def _tilt(probability, factor):
@@ -68,7 +68,7 @@ def _tilt(probability, factor):
 
 
 @lru_cache(maxsize=48)
-def _estimate(view: View, social: bool, revision: tuple[bool, bool]) -> Perspective:
+def _estimate(view: View, social: bool, revision: tuple[bool, bool, bool]) -> Perspective:
     # One public inference for the entire board. Do not cache its roster masks.
     belief = infer(view)
     living = sorted(view.alive)
@@ -147,6 +147,18 @@ def _estimate(view: View, social: bool, revision: tuple[bool, bool]) -> Perspect
             focus, share = voted, 0.20
         else:
             focus, share = None, 0
+        if revision[2] and not current and declared in targets:
+            from .motivation import read
+            scenario = read(view.events, view.day, i)
+            if scenario and scenario.uncertain:
+                # The remaining mass stays with the usual independent choices.
+                # If they also argued for a specific alternative, keep that branch.
+                lost = share * (1-scenario.reliance)
+                share -= lost
+                if scenario.alternative in targets:
+                    weight = .5*lost / (1-share)
+                    chances = [p*(1-weight) for p in chances]
+                    chances[scenario.alternative] += weight
         if focus is not None:
             chances = [p * (1 - share) for p in chances]
             chances[focus] += share

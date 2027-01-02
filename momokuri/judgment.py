@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 
 from . import revision
-from .version import revising, planning, deliberating
+from .version import skeptical, revising, planning, deliberating
 from .continuation import exposure, motives
 from .claims import records
 from .events import Speech
@@ -81,6 +81,12 @@ def assess(view, belief, board, number, speech):
     def result(status, why, delta=0.):
         return Assessment(number, speaker, t, other, status, why, interest or "直接の利害は不明", intent, delta)
 
+    motive = None
+    if skeptical.get() and a.kind != "concede":
+        from .motivation import interest as public_interest
+        motive = public_interest(view.events, view.day, speaker, a)
+        if motive:
+            intent += "。" + motive.fact + motive.rival
     if a.kind == "concede":
         return Assessment(number, speaker, t, other, "撤回",
                           f"提案者が#{a.reply_to}を取り下げた。元の案を支持材料から外す",
@@ -174,6 +180,14 @@ def assess(view, belief, board, number, speech):
             and rescue > bus and gain < max(rescue-bus, WEAK_CASE if recurring else 0.)
             and left.value-right.value < WEAK_CASE):
         return result("保留", "仲間を残す誘導とも整合する。発言から独立した優位がない")
+    if motive and a.kind in ("preserve", "verify", "inspect"):
+        from .persuasion import conditional_board, independent_margin, Objection
+        scenario = Objection("challenge", t, other, concern="motive", source=speaker)
+        # A plausible alternative motive calls for a stress test, not a
+        # suspicion bonus. Keep sound public actions available.
+        stripped = conditional_board(view, scenario, belief)
+        if independent_margin(stripped, a) < -1e-8:
+            return result("保留", "提案者の申告と未取得の判定に頼らなければ別案が優位。"+motive.fact)
     if interested and gain < WEAK_CASE:
         return result("保留", "利害が重なり、独立に確認できる利点が小さい")
     if left.value < right.value:
@@ -196,9 +210,9 @@ def evaluate(view, belief, board, turns):
         from .persuasion import Objection, independent_margin, conditional_board
         objection = next((x.argument for k, x in reversed(turns) if n < k < reply
                           and x.argument.kind == "challenge" and x.argument.reply_to == n), None)
-        if persuading.get() and isinstance(objection, Objection) and objection.concern in ("source", "honest"):
+        if persuading.get() and isinstance(objection, Objection) and objection.concern in ("source", "honest", "motive"):
             alternative = conditional_board(view, objection, belief)
-            mode = "申告の重みを外して" if objection.concern == "source" else "申告を真と仮定して"
+            mode = "申告の重みを外して" if objection.concern in ("source", "motive") else "申告を真と仮定して"
             note = f"#{reply}を席{objection.source}の{mode}再検討。"
             if alternative is None:
                 row = replace(row, reason=note+"この仮定では評価できない。"+row.reason)
